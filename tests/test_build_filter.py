@@ -336,6 +336,8 @@ _STATIC_RUNTIME = {"compiler.runtime": "static"}
 #: nothing on any leg rather than testing builds alone.
 _STATIC_RUNTIME_NO_TESTING = dict(_STATIC_RUNTIME, options={"testing": False})
 
+#: The GitHub CI_JOB_SETTINGS keys. "windows-vs2026" is the windows job's msvc 195
+#: toolset, which the generator reports by toolset name (see the pin test below).
 _GITHUB_JOBS = ["mac", "linux", "linux-arm", "windows", "windows-vs2026"]
 
 
@@ -367,7 +369,7 @@ def test_platform_release_build_types_split_the_tag_axis(build_filter, matrix, e
     """Per platform, the legs a release still builds -- the union cannot say it.
 
     ``release_build_types`` answers for the axis, which is rendered once and
-    shared, so a leg one platform keeps is a leg all five jobs run. Whether a
+    shared, so a leg one platform keeps is a leg all four jobs run. Whether a
     given job has anything to do there is this answer, not that one.
     """
     assert _effects(build_filter, matrix)["platform_release_build_types"] == expected
@@ -481,21 +483,23 @@ def test_empty_release_legs_does_not_report_linux_arm_under_its_own_arch():
 
 
 @pytest.mark.parametrize("version, emptied", [
-    pytest.param("194", "windows-vs2026", id="vs2022-pin"),
-    pytest.param("195", "windows", id="vs2026-pin"),
+    pytest.param("194", "windows (Visual Studio 18)", id="vs2022-pin"),
+    pytest.param("195", "windows (Visual Studio 17)", id="vs2026-pin"),
 ])
-def test_a_compiler_version_pin_names_the_windows_job_it_empties(version, emptied):
-    """Each Windows job is measured against its own matrix, not the msvc 194 one.
+def test_a_compiler_version_pin_names_the_windows_toolset_it_empties(version, emptied):
+    """Each Windows toolset is measured against its own matrix, not the msvc 194 one.
 
-    Both checks have to agree. Read against the ``windows`` row alone, a 195
-    pin would leave the measured split nothing there and name the msvc 195
-    job -- the one job that still builds -- as empty.
+    The generator passes the windows job as one ``(name, key)`` pair per
+    toolset, and both checks have to agree on them. Read against the
+    ``windows`` row alone, a 195 pin would leave the measured split nothing
+    there and name the msvc 195 legs -- the ones that still build -- as empty.
     """
     build_filter = {"compiler.version": version}
-    windows_jobs = ["windows", "windows-vs2026"]
+    toolsets = [("windows (Visual Studio 17)", "windows"),
+                ("windows (Visual Studio 18)", "windows-vs2026")]
 
-    assert empty_ci_jobs(build_filter, "github", windows_jobs) == [emptied]
-    assert empty_platform_jobs(_effects(build_filter), windows_jobs) == [emptied]
+    assert empty_ci_jobs(build_filter, "github", toolsets) == [emptied]
+    assert empty_platform_jobs(_effects(build_filter), toolsets) == [emptied]
 
 
 def test_github_job_platforms_covers_every_job_block():

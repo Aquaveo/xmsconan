@@ -70,9 +70,10 @@ configurations = {
         'compiler.version': [MSVC_VS2019_VERSION],
         'compiler.runtime': ['dynamic', 'static'],
     },
-    # Visual Studio 2026 (msvc 195). Built by the GitHub workflow's
-    # `windows-vs2026` job (`xmsconan job build --platform windows_vs2026`) on
-    # a runner image that carries VS 2026, beside the msvc 194 `windows` job.
+    # Visual Studio 2026 (msvc 195). Built by the Visual Studio 18 legs of the
+    # GitHub workflow's `windows` job (`xmsconan job build --platform
+    # windows_vs2026`) on a runner image that carries VS 2026, beside its
+    # msvc 194 legs.
     # Published to `aquaveo` like msvc 194: it resolves the same third-party
     # stack, and the package ids keep the two compiler versions apart. No
     # wheel -- see constants.SECONDARY_WINDOWS_PLATFORM_KEYS.

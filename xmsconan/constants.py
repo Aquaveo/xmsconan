@@ -93,8 +93,9 @@ VS2019_PLATFORM_KEY = "windows_vs2019"
 MSVC_VS2026_VERSION = "195"
 
 #: Key into :data:`xmsconan.package_tools.matrix.configurations` selecting
-#: the msvc 195 matrix -- built by the GitHub workflow's ``windows-vs2026``
-#: job, beside the msvc 194 ``windows`` job rather than instead of it.
+#: the msvc 195 matrix -- built by the Visual Studio 18 legs of the GitHub
+#: workflow's ``windows`` job, beside its msvc 194 legs rather than instead
+#: of them.
 VS2026_PLATFORM_KEY = "windows_vs2026"
 
 #: The Windows matrices that are a *second* toolchain beside

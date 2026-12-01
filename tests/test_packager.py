@@ -2989,7 +2989,7 @@ def test_only_msvc_version_reads_the_windows_rows():
 
 
 def test_the_vs2026_row_differs_from_msvc_194_only_in_its_compiler_version():
-    """The msvc 195 job builds what the msvc 194 job builds, with the newer compiler.
+    """The msvc 195 legs build what the msvc 194 legs build, with the newer compiler.
 
     The row is written out rather than derived, like its VS2019 sibling, so
     this is what keeps an edit to one Windows row from silently skipping the
