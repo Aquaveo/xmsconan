@@ -357,7 +357,10 @@ def _warn_filter_conflicts(build_filter: dict, config: BuildToml, ci_type: str, 
     separate job blocks rather than a matrix axis, so unlike ``build_type``
     there is nothing for the generator to narrow. The same holds a leg at a
     time for a wheel_only tag pipeline, whose ``build_type`` axis is one list
-    shared by every platform job.
+    shared by every platform job. The windows job's Visual Studio toolsets are
+    a matrix axis, and still only warned about, by choice: a pin that empties
+    one toolset is almost always a mistake in the filter, and dropping that
+    toolset's legs would hide it until a release went out without them.
     """
     emitted_jobs = _emitted_ci_jobs(ci_type, context)
     empty_jobs = empty_ci_jobs(build_filter, ci_type, emitted_jobs)
@@ -371,8 +374,8 @@ def _warn_filter_conflicts(build_filter: dict, config: BuildToml, ci_type: str, 
     for job_name in empty_jobs:
         LOGGER.warning(
             "The [filter] table excludes everything %r builds, leaving it with "
-            "an empty matrix. Drop the setting from [filter], or stop "
-            "generating it.", job_name,
+            "an empty matrix. Drop the setting from [filter], or, for a job "
+            "[ci] can switch off, stop generating it.", job_name,
         )
 
     # Only a wheel_only GitHub workflow has both halves of this: jobs that pass

@@ -935,3 +935,12 @@ def test_the_real_packager_takes_the_shard_count_by_that_name(tmp_path):
                                     platform_key=None, test_shards=4)
 
     assert packager._test_shards == 4
+
+
+def test_naming_the_msvc_194_matrix_keeps_the_flagless_tarball_name():
+    """`--platform windows` names its tarball as the detected Windows matrix does.
+
+    The GitHub windows job's msvc 194 legs now pass the key explicitly; only
+    the second toolchains take a segment of their own.
+    """
+    assert build._platform_segment("windows", "win32") == build._platform_segment(None, "win32")

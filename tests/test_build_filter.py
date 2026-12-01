@@ -17,6 +17,7 @@ from xmsconan.generator_tools.build_filter import (
     GITHUB_JOB_PLATFORMS,
     load_build_filter,
 )
+from xmsconan.generator_tools.ci_file_generator import GITHUB_WINDOWS_TOOLSET_JOBS
 from xmsconan.package_tools.matrix import (
     configurations,
     COVERAGE_PYBIND_BUILD_TYPE,
@@ -495,11 +496,8 @@ def test_a_compiler_version_pin_names_the_windows_toolset_it_empties(version, em
     there and name the msvc 195 legs -- the ones that still build -- as empty.
     """
     build_filter = {"compiler.version": version}
-    toolsets = [("windows (Visual Studio 17)", "windows"),
-                ("windows (Visual Studio 18)", "windows-vs2026")]
-
-    assert empty_ci_jobs(build_filter, "github", toolsets) == [emptied]
-    assert empty_platform_jobs(_effects(build_filter), toolsets) == [emptied]
+    assert empty_ci_jobs(build_filter, "github", GITHUB_WINDOWS_TOOLSET_JOBS) == [emptied]
+    assert empty_platform_jobs(_effects(build_filter), GITHUB_WINDOWS_TOOLSET_JOBS) == [emptied]
 
 
 def test_github_job_platforms_covers_every_job_block():

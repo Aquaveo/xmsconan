@@ -107,8 +107,8 @@ SECONDARY_WINDOWS_PLATFORM_KEYS = (VS2019_PLATFORM_KEY, VS2026_PLATFORM_KEY)
 
 
 #: Key into :data:`xmsconan.package_tools.matrix.configurations` selecting
-#: the msvc 194 matrix -- the Windows one every job outside the VS2019 and
-#: VS2026 tracks builds and publishes.
+#: the msvc 194 matrix -- the one every Windows build except the msvc 192 and
+#: msvc 195 legs builds and publishes.
 #:
 #: Beside its siblings above rather than in its one reader
 #: (:mod:`xmsconan.job_tools.deploy`): the three Windows keys name the parts

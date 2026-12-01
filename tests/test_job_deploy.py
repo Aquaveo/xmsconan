@@ -518,3 +518,13 @@ def test_from_cache_restores_nothing_even_when_an_export_directory_exists(
     job_deploy_in(tmp_path, recorder, monkeypatch, from_cache=True, wheels=False)
 
     assert not [kwargs for _, _, kwargs in recorder.deploy_kwargs if "restore" in kwargs]
+
+
+def test_naming_the_msvc_194_matrix_publishes_like_the_flagless_default():
+    """The GitHub windows job's msvc 194 legs pass `--platform windows` explicitly.
+
+    They used to pass nothing and let the running machine pick. Naming the key
+    has to land on the same remote and package query, or folding the two
+    Visual Studio toolsets into one job moved where msvc 194 publishes.
+    """
+    assert deploy.upload_target("windows", "win32") == deploy.upload_target(None, "win32")
