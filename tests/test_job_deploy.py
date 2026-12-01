@@ -14,7 +14,7 @@ import os
 import pytest
 
 from xmsconan.constants import (DEFAULT_REMOTE_NAME, VS2019_PLATFORM_KEY, VS2019_REMOTE_NAME,
-                                VS2019_REMOTE_URL)
+                                VS2019_REMOTE_URL, VS2026_PLATFORM_KEY)
 from xmsconan.exit_codes import EXIT_OK
 from xmsconan.generator_tools.version import FALLBACK_VERSION, GITLAB_TAG_VARIABLE
 from xmsconan.job_tools import common, deploy
@@ -91,10 +91,12 @@ def job_deploy_in(tmp_path, recorder, monkeypatch, host="linux", **kwargs):
     (None, "darwin", (DEFAULT_REMOTE_NAME, None)),
     (None, "win32", (DEFAULT_REMOTE_NAME, "compiler.version=194")),
     (VS2019_PLATFORM_KEY, "win32", (VS2019_REMOTE_NAME, "compiler.version=192")),
+    # msvc 195 shares the CI remote with msvc 194; only its query differs.
+    (VS2026_PLATFORM_KEY, "win32", (DEFAULT_REMOTE_NAME, "compiler.version=195")),
 ])
 def test_each_platform_publishes_through_its_own_remote_and_query(
         platform_key, platform, expected):
-    """The three pairings, including the two that carry a query.
+    """The four pairings, including the three that carry a query.
 
     Linux and macOS each own their container and so their Conan cache; there
     is nothing else in it to exclude. A Windows runner's cache is per machine,
@@ -103,14 +105,14 @@ def test_each_platform_publishes_through_its_own_remote_and_query(
     name -- to the production remote in one direction and to the legacy one in
     the other.
 
-    ``windows_vs2019`` is asserted as a *platform key*, because that is the
-    only thing that distinguishes it: both Windows jobs run on the same fleet
-    and report the same ``sys.platform``.
+    ``windows_vs2019`` and ``windows_vs2026`` are asserted as *platform
+    keys*, because that is the only thing that distinguishes them: every
+    Windows job reports the same ``sys.platform``.
     """
     assert deploy.upload_target(platform_key=platform_key, platform=platform) == expected
 
 
-@pytest.mark.parametrize("platform_key", ["windows", VS2019_PLATFORM_KEY])
+@pytest.mark.parametrize("platform_key", ["windows", VS2019_PLATFORM_KEY, VS2026_PLATFORM_KEY])
 def test_the_query_tracks_the_matrix_rather_than_a_literal(platform_key):
     """The compiler version comes from the matrix row the platform names.
 
@@ -124,7 +126,7 @@ def test_the_query_tracks_the_matrix_rather_than_a_literal(platform_key):
 
 
 def test_an_unrecognised_platform_key_falls_back_to_the_running_platform():
-    """Only the VS2019 key changes the answer; anything else asks the machine.
+    """Only the second-toolchain keys change the answer; anything else asks the machine.
 
     ``job build`` takes ``--platform linux`` and ``--platform mac`` too, and a
     deploy that inherited one of those must not silently stop querying on a

@@ -51,7 +51,7 @@ def version_sort_key(version) -> tuple:
 #: URL below is this plus the repository name.
 ARTIFACTORY_BASE_URL = "https://conan2.aquaveo.com/artifactory/api/conan"
 
-#: Conan remote name for the CI-published packages (msvc 194, gcc, clang).
+#: Conan remote name for the CI-published packages (msvc 194 and 195, gcc, clang).
 DEFAULT_REMOTE_NAME = "aquaveo"
 
 #: Artifactory URL backing :data:`DEFAULT_REMOTE_NAME` (the
@@ -85,14 +85,34 @@ MSVC_VS2019_VERSION = "192"
 VS2019_PLATFORM_KEY = "windows_vs2019"
 
 
+#: Conan ``compiler.version`` value identifying the Visual Studio 2026 (v145)
+#: toolset.  Unlike msvc 192, these packages share :data:`DEFAULT_REMOTE_NAME`
+#: with the msvc 194 ones: both toolchains resolve the same third-party stack
+#: (boost 1.86, zlib 1.3.1), and Conan's package ids already keep the two
+#: compiler versions apart on one remote.
+MSVC_VS2026_VERSION = "195"
+
 #: Key into :data:`xmsconan.package_tools.matrix.configurations` selecting
-#: the msvc 194 matrix -- the Windows one every job outside the VS2019 track
-#: builds and publishes.
+#: the msvc 195 matrix -- built by the GitHub workflow's ``windows-vs2026``
+#: job, beside the msvc 194 ``windows`` job rather than instead of it.
+VS2026_PLATFORM_KEY = "windows_vs2026"
+
+#: The Windows matrices that are a *second* toolchain beside
+#: :data:`WINDOWS_PLATFORM_KEY`.  They publish Conan packages but no wheel: a
+#: wheel's tags (``cp313-cp313-win_amd64``) say nothing about which MSVC built
+#: it, so a second toolchain's wheel is the same filename on the index as the
+#: msvc 194 one and the two would overwrite each other by upload order.
+SECONDARY_WINDOWS_PLATFORM_KEYS = (VS2019_PLATFORM_KEY, VS2026_PLATFORM_KEY)
+
+
+#: Key into :data:`xmsconan.package_tools.matrix.configurations` selecting
+#: the msvc 194 matrix -- the Windows one every job outside the VS2019 and
+#: VS2026 tracks builds and publishes.
 #:
-#: Beside its sibling above rather than in its one reader
-#: (:mod:`xmsconan.job_tools.deploy`): the two keys name the two halves of
-#: one decision, and a reader who finds one of them here should not have to
-#: learn that the other lives somewhere else.
+#: Beside its siblings above rather than in its one reader
+#: (:mod:`xmsconan.job_tools.deploy`): the three Windows keys name the parts
+#: of one decision, and a reader who finds one of them here should not have
+#: to learn that the others live somewhere else.
 WINDOWS_PLATFORM_KEY = "windows"
 
 
@@ -139,8 +159,9 @@ def build_folder_for_generator(generator, kind, discriminators):
     package id. Every matrix in ``matrix.configurations`` pins exactly
     one, so it never separates two configurations in the same generated
     CMakePresets.json; the only exposure is building ``windows`` (msvc 194) and
-    ``windows_vs2019`` (msvc 192) from one clone, and covering that would put the
-    compiler version into every preset name on every platform.
+    ``windows_vs2019`` (msvc 192) or ``windows_vs2026`` (msvc 195) from one
+    clone, and covering that would put the compiler version into every preset
+    name on every platform.
 
     All three arguments are required. ``discriminators`` defaulting to empty would
     be exactly the behavior that let a whole Windows matrix share one folder, and

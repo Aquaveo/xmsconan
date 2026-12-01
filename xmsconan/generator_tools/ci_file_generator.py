@@ -17,6 +17,7 @@ from xmsconan.constants import (
     VS2019_PLATFORM_KEY,
     VS2019_REMOTE_NAME,
     VS2019_REMOTE_URL,
+    VS2026_PLATFORM_KEY,
 )
 from xmsconan.exit_codes import EXIT_GATE_FAILED, EXIT_OK
 from xmsconan.generator_tools.build_filter import (
@@ -304,8 +305,9 @@ def _emitted_ci_jobs(ci_type: str, context: dict) -> list:
         # no job gate for either, and generate_ci warns when a GitHub
         # build.toml sets them. Honoring them here would drop a job from this
         # list that the workflow really does emit, and a filter that empties it
-        # would go unwarned. linux-arm is the one genuinely opt-in job block.
-        jobs = ["mac", "linux", "windows"]
+        # would go unwarned. linux-arm is the one genuinely opt-in job block;
+        # windows-vs2026, the msvc 195 build beside the msvc 194 one, is not.
+        jobs = ["mac", "linux", "windows", "windows-vs2026"]
         if context["ci_linux_arm"]:
             jobs.insert(2, "linux-arm")
         return jobs
@@ -613,6 +615,11 @@ def plan_ci(
         # it from matrix.only_msvc_version, so the version the query names
         # cannot be one the matrix does not pin.
         "vs2019_msvc_version": MSVC_VS2019_VERSION,
+        # The GitHub workflow's msvc 195 job. Every GitHub repository gets it,
+        # beside the msvc 194 job: unlike msvc 192 it resolves the same
+        # third-party stack and publishes to the same remote, so there is no
+        # per-repository decision to make.
+        "vs2026_platform_key": VS2026_PLATFORM_KEY,
         "ci_linux": config.ci.linux_enabled,
         # Whether this repository gets the concurrent build stage. `wheel_only`
         # is the flag it is keyed to because that is the shape the restructure

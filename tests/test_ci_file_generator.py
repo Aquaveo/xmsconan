@@ -2244,17 +2244,31 @@ def test_github_windows_repairs_inside_its_build_step(tmp_path):
 BUILD_STEP_NAME = "Build the Conan Packages"
 
 #: The GitHub jobs that build the library, as opposed to linting it.
-BUILDING_JOBS = ("mac", "linux", "linux-arm", "windows")
+BUILDING_JOBS = ("mac", "linux", "linux-arm", "windows", "windows-vs2026")
 
 #: Every (job, step) that reads the wheel the build step staged. Windows has
 #: no "Repair wheel": delvewheel runs on a Windows host only, so `job build`
 #: repairs there in place rather than in a step of its own.
+#: The build jobs that publish no wheel. The msvc 195 job's wheel would carry
+#: the same filename as the msvc 194 one, so it has no wheel step at all.
+NO_WHEEL_JOBS = ("windows-vs2026",)
+
 WHEEL_CONSUMING_STEPS = sorted(
     (job, step)
     for job in BUILDING_JOBS
+    if job not in NO_WHEEL_JOBS
     for step in ("Repair wheel", "Upload wheel artifact", "Upload wheel to Aquapi")
     if not (job == "windows" and step == "Repair wheel")
 )
+
+#: What each build job's ``job build`` names besides the shared flags. Only the
+#: msvc 195 job selects a matrix; every other one is detected from its runner.
+BUILD_PLATFORM_FLAGS = {"windows-vs2026": " --platform windows_vs2026"}
+
+
+def _expected_build_run(job_name, flags=""):
+    """The ``job build`` command *job_name* runs, with *flags* after the platform."""
+    return f"xmsconan job build{BUILD_PLATFORM_FLAGS.get(job_name, '')}{flags}"
 
 
 @pytest.fixture
@@ -2518,12 +2532,15 @@ def test_warns_about_a_tag_leg_one_platform_would_run_empty(tmp_path, caplog):
     warned = _generate_with_filter(tmp_path, caplog, _BOTH_RUNTIMES, _STATIC_RUNTIME_FILTER,
                                    linux_arm=True)
 
-    # linux-arm is emitted here and reads Linux's answer, so the one warning
-    # is Windows': a job per platform that really empties, not per job block.
-    assert len(warned) == 1, warned
+    # linux-arm is emitted here and reads Linux's answer, so the warnings are
+    # the two Windows jobs': a job per platform that really empties, not per
+    # job block. msvc 194 and 195 build the same runtimes, so the pin empties
+    # both alike.
+    assert len(warned) == 2, warned
     assert "'windows'" in warned[0], warned
-    assert "Release" in warned[0], warned
-    assert "branch pipelines stay green" in warned[0], warned
+    assert "'windows-vs2026'" in warned[1], warned
+    assert all("Release" in message for message in warned), warned
+    assert all("branch pipelines stay green" in message for message in warned), warned
 
 
 @pytest.mark.parametrize("matrix_table,filter_table", [
@@ -2552,9 +2569,11 @@ def test_warns_about_a_job_a_runtime_pin_leaves_nothing(tmp_path, caplog, matrix
     """
     warned = _generate_with_filter(tmp_path, caplog, matrix_table, filter_table)
 
-    assert len(warned) == 1, warned
+    # Once per Windows job: msvc 194 and 195 build the same runtimes.
+    assert len(warned) == 2, warned
     assert "'windows'" in warned[0], warned
-    assert "empty matrix" in warned[0], warned
+    assert "'windows-vs2026'" in warned[1], warned
+    assert all("empty matrix" in message for message in warned), warned
 
 
 @pytest.mark.parametrize("matrix_table,filter_table", [
@@ -2600,7 +2619,8 @@ def test_an_armv8_pin_leaves_the_linux_arm_job_unreported(tmp_path, caplog):
     warned = _generate_with_filter(tmp_path, caplog, WHEEL_ONLY,
                                    '\n[filter]\narch = "armv8"\n', linux_arm=True)
 
-    assert len(warned) == 2, warned
+    # linux and both Windows jobs, which all build x86_64.
+    assert len(warned) == 3, warned
     assert all("empty matrix" in message for message in warned), warned
     assert not any("'linux-arm'" in message for message in warned), warned
 
@@ -2641,9 +2661,32 @@ def test_github_build_step_asks_for_no_wheel_directory(github_arm_jobs, job_name
     on Windows the recipe builds no Debug wheel at all (USAGE 7.5).
 
     Parametrized by job so a failure names the platform, and asserted as
-    equality so the four legs cannot drift into four different commands.
+    equality so the legs cannot drift into different commands -- beyond the
+    one flag the msvc 195 job adds to select its matrix.
     """
-    assert _build_step_run(github_arm_jobs[job_name], job_name) == "xmsconan job build"
+    assert _build_step_run(github_arm_jobs[job_name], job_name) == _expected_build_run(job_name)
+
+
+def test_github_vs2026_job_mirrors_the_msvc_194_job_on_the_vs2026_image(github_arm_jobs):
+    """The msvc 195 job fans out like the msvc 194 one, on the image that has VS 2026.
+
+    Its archive is named from the runner and the Visual Studio version, so the
+    two jobs' release assets cannot collide; and the deploy names the matrix,
+    which is what sends the upload through the msvc 195 query rather than the
+    one the running machine would pick.
+    """
+    windows = github_arm_jobs["windows"]
+    vs2026 = github_arm_jobs["windows-vs2026"]
+    matrix = vs2026["strategy"]["matrix"]
+
+    assert matrix["platform"] == ["windows-2025"]
+    assert windows["strategy"]["matrix"]["platform"] == ["windows-2022"]
+    assert (matrix["compiler-version"], windows["strategy"]["matrix"]["compiler-version"]) == ([18], [17])
+    for axis in ("python-version", "build_type"):
+        assert matrix[axis] == windows["strategy"]["matrix"][axis], axis
+    assert vs2026["env"]["MATRIX_NAME"] == windows["env"]["MATRIX_NAME"]
+    [deploy] = steps_running(vs2026, "xmsconan job deploy")
+    assert deploy["run"].startswith("xmsconan job deploy --conan-only --platform windows_vs2026 "), deploy
 
 
 def test_github_wheel_steps_stay_release_only(github_arm_jobs):
@@ -2949,8 +2992,9 @@ def test_github_matrix_narrows_to_pinned_build_type(tmp_path):
 
     workflow, _ = _github_workflow(tmp_path)
     matrices = _build_type_matrices(workflow)
-    # Every emitted job block — mac, linux, linux-ARM, windows — follows it.
-    assert len(matrices) == 4, matrices
+    # Every emitted job block — mac, linux, linux-ARM, windows, windows-vs2026 —
+    # follows it.
+    assert len(matrices) == 5, matrices
     assert all(types == ["Release"] for types in matrices.values()), matrices
 
 
@@ -3220,9 +3264,10 @@ def test_github_still_warns_about_windows_when_ci_windows_is_false(tmp_path, cap
     assert "windows" in workflow["jobs"], "the GitHub template ignores [ci].windows"
 
     warned = [r.getMessage() for r in caplog.records if "empty matrix" in r.getMessage()]
-    assert len(warned) == 2, warned  # mac (apple-clang) and windows (msvc)
+    assert len(warned) == 3, warned  # mac (apple-clang) and both windows jobs (msvc)
     assert any("'mac'" in message for message in warned), warned
     assert any("'windows'" in message for message in warned), warned
+    assert any("'windows-vs2026'" in message for message in warned), warned
 
 
 def test_gitlab_warns_only_about_jobs_the_ci_toggles_emit(tmp_path, caplog):
@@ -3420,7 +3465,7 @@ def test_github_build_legs_narrow_on_a_tag_with_one_flag(tmp_path):
     for job_name in BUILDING_JOBS:
         steps = [step for step in jobs[job_name]["steps"] if _is_build_step(step)]
         assert len(steps) == 1, (job_name, steps)
-        assert str(steps[0]["run"]) == "xmsconan job build --release-skips-testing", job_name
+        assert str(steps[0]["run"]) == _expected_build_run(job_name, " --release-skips-testing"), job_name
         assert "if" not in steps[0], job_name
     assert "BUILD_MATRIX_FILTER" not in str(jobs)
 
@@ -3435,7 +3480,7 @@ def test_github_build_legs_keep_every_configuration_without_wheel_only(tmp_path)
     jobs = _github_jobs(write_github_toml(tmp_path, linux_arm=True), tmp_path)
 
     for job_name in BUILDING_JOBS:
-        assert _build_step_run(jobs[job_name], job_name) == "xmsconan job build", job_name
+        assert _build_step_run(jobs[job_name], job_name) == _expected_build_run(job_name), job_name
 
 
 # --- [matrix].wheel_only gates the concurrent build stage -------------------
@@ -3836,6 +3881,9 @@ SECRET_HOLDING_STEPS = {
     ("XmsCore-CI.yaml", "linux"): PLATFORM_BUILD_SECRET_STEPS,
     ("XmsCore-CI.yaml", "linux-arm"): PLATFORM_BUILD_SECRET_STEPS,
     ("XmsCore-CI.yaml", "windows"): PLATFORM_BUILD_SECRET_STEPS,
+    # The msvc 195 job publishes Conan packages and no wheel, so the Aquapi
+    # upload is the one platform step it does not have.
+    ("XmsCore-CI.yaml", "windows-vs2026"): PLATFORM_BUILD_SECRET_STEPS - {"Upload wheel to Aquapi"},
     ("Coverage.yaml", "coverage"): frozenset({"Run Coverage"}),
 }
 

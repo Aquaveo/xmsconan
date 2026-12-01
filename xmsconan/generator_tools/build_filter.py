@@ -21,7 +21,7 @@ from typing import NamedTuple, Optional
 
 # 3. Aquaveo modules
 from xmsconan.build_toml import BuildToml
-from xmsconan.constants import version_sort_key
+from xmsconan.constants import MSVC_VS2026_VERSION, version_sort_key
 from xmsconan.package_tools.matrix import (
     config_label,
     COVERAGE_PYBIND_BUILD_TYPE,
@@ -56,6 +56,7 @@ CI_JOB_SETTINGS = {
         "linux": {**_GCC_JOB, "arch": "x86_64"},
         "linux-arm": {**_GCC_JOB, "arch": "armv8"},
         "windows": _MSVC_JOB,
+        "windows-vs2026": {**_MSVC_JOB, "compiler.version": MSVC_VS2026_VERSION},
     },
     "gitlab": {
         "Conan Build": {**_GCC_JOB, "arch": "x86_64"},
@@ -72,7 +73,16 @@ CI_JOB_SETTINGS = {
 #: makes a wheel; the per-platform split measured without the pin (see
 #: :data:`GITHUB_JOB_PLATFORMS`) does not share the gap. ``windows_vs2019`` is
 #: absent because no generated pipeline builds it.
-CI_WHEEL_PLATFORMS = {"mac": "darwin", "linux": "linux", "windows": "windows"}
+#:
+#: ``windows_vs2026`` is here although its job ships no wheel: it is the GitHub
+#: ``windows-vs2026`` job's own matrix, and the per-platform answers are what
+#: :func:`empty_platform_jobs` reads for that job. Measured against the msvc
+#: 194 row instead, a ``compiler.version = "195"`` pin would report the msvc 195
+#: job empty and say nothing about the msvc 194 one. Its ``wheel_enabled``
+#: entry is computed like every other and read by nothing.
+CI_WHEEL_PLATFORMS = {
+    "mac": "darwin", "linux": "linux", "windows": "windows", "windows_vs2026": "windows_vs2026",
+}
 
 #: What :func:`ci_build_jobs` appends to each job name, per platform it plans.
 #: Linux keeps the bare names its pipelines already have -- every ``needs:``
@@ -90,6 +100,7 @@ _JOB_NAME_SUFFIXES = {"linux": "", "mac": " - macOS"}
 #: ``linux-arm`` job empty.
 GITHUB_JOB_PLATFORMS = {
     "mac": "mac", "linux": "linux", "linux-arm": "linux", "windows": "windows",
+    "windows-vs2026": "windows_vs2026",
 }
 
 #: What the two ``xmsconan coverage`` builds pin, keyed by the report each
@@ -369,7 +380,7 @@ def ci_filter_effects(build_filter: dict, config: BuildToml) -> dict:
         if any(_builds_on_release(counts) for counts in summary.values()):
             release_build_types.append(build_type)
         # The same two questions asked per platform, which the unions cannot
-        # answer: one build_type axis serves all four GitHub jobs, so a leg
+        # answer: one build_type axis serves all five GitHub jobs, so a leg
         # another platform still builds runs here against nothing. See
         # empty_release_legs. Measured without an `arch` pin, so that Linux's
         # x86_64-only row also answers for the armv8 linux-arm job (see the
@@ -761,7 +772,7 @@ def empty_release_legs(filter_effects: dict, emitted_jobs) -> list[EmptyReleaseL
     --release-skips-testing``, which on a release ANDs its leg with
     ``options.testing = False``, and the tag pipeline's ``build_type`` axis is
     ``release_build_types`` -- a union over platforms, rendered once and shared
-    by all four jobs. A build type therefore stays on that axis when *any*
+    by all five jobs. A build type therefore stays on that axis when *any*
     platform still builds it on a release, and the platforms that do not run it
     against nothing. ``job build`` exits 1 on an empty match, deliberately, so
     every release fails on that job while the branch pipelines -- which keep the

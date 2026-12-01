@@ -28,7 +28,7 @@ import re
 from typing import Optional
 
 from xmsconan.build_toml import MatrixTable
-from xmsconan.constants import MSVC_VS2019_VERSION, version_sort_key
+from xmsconan.constants import MSVC_VS2019_VERSION, MSVC_VS2026_VERSION, version_sort_key
 
 
 def get_current_arch():
@@ -68,6 +68,22 @@ configurations = {
         'compiler': ['msvc'],
         'compiler.cppstd': ['17'],
         'compiler.version': [MSVC_VS2019_VERSION],
+        'compiler.runtime': ['dynamic', 'static'],
+    },
+    # Visual Studio 2026 (msvc 195). Built by the GitHub workflow's
+    # `windows-vs2026` job (`xmsconan job build --platform windows_vs2026`) on
+    # a runner image that carries VS 2026, beside the msvc 194 `windows` job.
+    # Published to `aquaveo` like msvc 194: it resolves the same third-party
+    # stack, and the package ids keep the two compiler versions apart. No
+    # wheel -- see constants.SECONDARY_WINDOWS_PLATFORM_KEYS.
+    # Identical to 'windows' apart from the compiler version.
+    'windows_vs2026': {
+        'os': ['Windows'],
+        'build_type': ['Release', 'Debug'],
+        'arch': ['x86_64'],
+        'compiler': ['msvc'],
+        'compiler.cppstd': ['17'],
+        'compiler.version': [MSVC_VS2026_VERSION],
         'compiler.runtime': ['dynamic', 'static'],
     },
     'linux': {
@@ -602,7 +618,7 @@ def generate_configurations(system_platform=None, *, python_versions, matrix=Non
 
     Args:
         system_platform: Key into the module-level ``configurations`` dict
-            (e.g. ``'windows'``, ``'windows_vs2019'``, ``'linux'``,
+            (e.g. ``'windows'``, ``'windows_vs2019'``, ``'windows_vs2026'``, ``'linux'``,
             ``'darwin'``). When None the platform is auto-detected from
             ``platform.system()`` and the detected architecture replaces the
             configured one.

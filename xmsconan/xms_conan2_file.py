@@ -68,11 +68,11 @@ class XmsConan2File(ConanFile):
     xms_dependency_options = {}  # Per-dependency option overrides: {"dep_name": {"pybind": False, "testing": False}}
 
     # Third-party (non-XMS) requirements used by EVERY toolchain except msvc 192
-    # — today that is gcc 13, apple-clang 17 and msvc 194 (VS2022), and any
-    # future compiler lands here by default.  This is not the whole third-party
-    # stack: ``requirements()`` additionally adds the testing framework when
-    # ``testing`` is on and pybind11 when ``pybind`` is on, for this stack and
-    # the VS2019 one alike.
+    # — today that is gcc 13, apple-clang 17, msvc 194 (VS2022) and msvc 195
+    # (VS2026), and any future compiler lands here by default.  This is not the
+    # whole third-party stack: ``requirements()`` additionally adds the testing
+    # framework when ``testing`` is on and pybind11 when ``pybind`` is on, for
+    # this stack and the VS2019 one alike.
     #
     # To change it in a subclass, REPLACE the whole list
     # (``default_requirements = [...]``).  Do not mutate it in place — it is a
