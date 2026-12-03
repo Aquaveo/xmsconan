@@ -90,8 +90,11 @@ ci = [
     "conan~=2.31.0",
     # The GitLab Windows runners carry no cmake, so the build jobs already
     # took this wheel; it now goes to every job, and on the Linux images and
-    # the GitHub runners it sits ahead of the system cmake on PATH.
-    "cmake>=3.21",
+    # the GitHub runners it sits ahead of the system cmake on PATH. The floor
+    # is 4.2, not the 3.21 the generated CMakeLists declares: 4.2 is the
+    # first cmake with the "Visual Studio 18 2026" generator, which the
+    # msvc 195 legs need whenever Conan picks the generator itself.
+    "cmake>=4.2",
     # Pinned exactly on purpose. The GitLab coverage jobs write gcovr JSON
     # tracefiles in one image and merge them in another, and gcovr's reader
     # accepts only the format version it writes itself: 8.7 refuses 8.6's
