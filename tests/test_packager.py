@@ -15,8 +15,10 @@ from xmsconan.constants import (
     DEFAULT_REMOTE_NAME,
     GENERATOR_FOLDER_SUFFIXES,
     MSVC_VS2019_VERSION,
+    MSVC_VS2026_VERSION,
     VS2019_PLATFORM_KEY,
     VS2019_REMOTE_NAME,
+    VS2026_PLATFORM_KEY,
 )
 from xmsconan.job_tools.common import SKIP_CXX_TESTS_VARIABLE
 from xmsconan.package_tools import matrix as build_matrix, packager as packager_module
@@ -2163,7 +2165,7 @@ def test_configurations_covers_every_platform_the_allow_list_test_parametrizes()
     passes -- one platform lighter, and silently. Naming the set here turns
     that narrowing into a failure that says which platform went missing.
     """
-    assert set(configurations) == {"windows", "windows_vs2019", "linux", "darwin"}
+    assert set(configurations) == {"windows", "windows_vs2019", "windows_vs2026", "linux", "darwin"}
 
 
 @patch_env({
@@ -2975,7 +2977,7 @@ def test_one_shard_without_an_artifacts_dir_is_still_allowed():
 
 
 def test_only_msvc_version_reads_the_windows_rows():
-    """The two Windows matrices, which is the whole question it answers.
+    """The three Windows matrices, which is the whole question it answers.
 
     `xmsconan job deploy` restricts a Windows publish to this value rather than
     to a literal rendered into the CI file, so the reading has to stay here for
@@ -2983,6 +2985,22 @@ def test_only_msvc_version_reads_the_windows_rows():
     """
     assert only_msvc_version("windows") == "194"
     assert only_msvc_version(VS2019_PLATFORM_KEY) == MSVC_VS2019_VERSION
+    assert only_msvc_version(VS2026_PLATFORM_KEY) == MSVC_VS2026_VERSION
+
+
+def test_the_vs2026_row_differs_from_msvc_194_only_in_its_compiler_version():
+    """The msvc 195 legs build what the msvc 194 legs build, with the newer compiler.
+
+    The row is written out rather than derived, like its VS2019 sibling, so
+    this is what keeps an edit to one Windows row from silently skipping the
+    other -- and two Windows jobs publishing different sets of configurations.
+    """
+    windows = dict(build_matrix.configurations["windows"])
+    vs2026 = dict(build_matrix.configurations[VS2026_PLATFORM_KEY])
+
+    assert vs2026.pop("compiler.version") == [MSVC_VS2026_VERSION]
+    windows.pop("compiler.version")
+    assert vs2026 == windows
 
 
 def test_only_msvc_version_refuses_a_row_that_is_not_msvc():

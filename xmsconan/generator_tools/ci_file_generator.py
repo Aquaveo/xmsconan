@@ -17,6 +17,8 @@ from xmsconan.constants import (
     VS2019_PLATFORM_KEY,
     VS2019_REMOTE_NAME,
     VS2019_REMOTE_URL,
+    VS2026_PLATFORM_KEY,
+    WINDOWS_PLATFORM_KEY,
 )
 from xmsconan.exit_codes import EXIT_GATE_FAILED, EXIT_OK
 from xmsconan.generator_tools.build_filter import (
@@ -27,6 +29,7 @@ from xmsconan.generator_tools.build_filter import (
     empty_platform_jobs,
     empty_release_legs,
     load_build_filter,
+    split_job_entry,
 )
 from xmsconan.generator_tools.output_plan import check_plan, describe_plan, write_plan
 
@@ -297,6 +300,16 @@ def _coverage_context(coverage: CoverageTable, library_name: str) -> dict:
     }
 
 
+#: The GitHub ``windows`` job's toolsets as the filter warnings name them,
+#: each paired with its :data:`~xmsconan.generator_tools.build_filter.CI_JOB_SETTINGS`
+#: key. Named after the job's own ``Visual Studio <n>`` leg titles, so a
+#: warning points at the legs a reader sees in the Actions run list.
+GITHUB_WINDOWS_TOOLSET_JOBS = (
+    ("windows (Visual Studio 17)", "windows"),
+    ("windows (Visual Studio 18)", "windows-vs2026"),
+)
+
+
 def _emitted_ci_jobs(ci_type: str, context: dict) -> list:
     """Names of the job blocks this generation writes, for the filter warnings."""
     if ci_type == "github":
@@ -305,7 +318,10 @@ def _emitted_ci_jobs(ci_type: str, context: dict) -> list:
         # build.toml sets them. Honoring them here would drop a job from this
         # list that the workflow really does emit, and a filter that empties it
         # would go unwarned. linux-arm is the one genuinely opt-in job block.
-        jobs = ["mac", "linux", "windows"]
+        # The windows job is two entries, one per Visual Studio toolset on its
+        # matrix: the toolsets pin different compiler.version values, so a
+        # pin can empty one toolset's legs while the other's still build.
+        jobs = ["mac", "linux", *GITHUB_WINDOWS_TOOLSET_JOBS]
         if context["ci_linux_arm"]:
             jobs.insert(2, "linux-arm")
         return jobs
@@ -341,7 +357,10 @@ def _warn_filter_conflicts(build_filter: dict, config: BuildToml, ci_type: str, 
     separate job blocks rather than a matrix axis, so unlike ``build_type``
     there is nothing for the generator to narrow. The same holds a leg at a
     time for a wheel_only tag pipeline, whose ``build_type`` axis is one list
-    shared by every platform job.
+    shared by every platform job. The windows job's Visual Studio toolsets are
+    a matrix axis, and still only warned about, by choice: a pin that empties
+    one toolset is almost always a mistake in the filter, and dropping that
+    toolset's legs would hide it until a release went out without them.
     """
     emitted_jobs = _emitted_ci_jobs(ci_type, context)
     empty_jobs = empty_ci_jobs(build_filter, ci_type, emitted_jobs)
@@ -350,12 +369,13 @@ def _warn_filter_conflicts(build_filter: dict, config: BuildToml, ci_type: str, 
         # not carry -- compiler.runtime -- can leave a job nothing as well,
         # which only its measured configurations show. Kept in job order.
         measured = empty_platform_jobs(filter_effects, emitted_jobs)
-        empty_jobs = [job for job in emitted_jobs if job in empty_jobs or job in measured]
+        names = [split_job_entry(entry)[0] for entry in emitted_jobs]
+        empty_jobs = [job for job in names if job in empty_jobs or job in measured]
     for job_name in empty_jobs:
         LOGGER.warning(
             "The [filter] table excludes everything %r builds, leaving it with "
-            "an empty matrix. Drop the setting from [filter], or stop "
-            "generating it.", job_name,
+            "an empty matrix. Drop the setting from [filter], or, for a job "
+            "[ci] can switch off, stop generating it.", job_name,
         )
 
     # Only a wheel_only GitHub workflow has both halves of this: jobs that pass
@@ -613,6 +633,12 @@ def plan_ci(
         # it from matrix.only_msvc_version, so the version the query names
         # cannot be one the matrix does not pin.
         "vs2019_msvc_version": MSVC_VS2019_VERSION,
+        # The matrix keys of the GitHub windows job's two toolsets. Every
+        # GitHub repository gets msvc 195 beside msvc 194: unlike msvc 192 it
+        # resolves the same third-party stack and publishes to the same
+        # remote, so there is no per-repository decision to make.
+        "vs2026_platform_key": VS2026_PLATFORM_KEY,
+        "windows_platform_key": WINDOWS_PLATFORM_KEY,
         "ci_linux": config.ci.linux_enabled,
         # Whether this repository gets the concurrent build stage. `wheel_only`
         # is the flag it is keyed to because that is the shape the restructure

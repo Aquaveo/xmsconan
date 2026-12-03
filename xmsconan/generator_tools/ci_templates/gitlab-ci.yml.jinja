@@ -361,8 +361,8 @@ Conan Build:
    images carried it on PATH; GLR-UV does not, and every configuration failed
    the same way while conan configured the first dependency it built from
    source ('cmake' is not recognized as an internal or external command).
-   The `[ci]` extra carries the pin -- `>=3.21`, the floor the generated
-   CMakeLists declares -- and the wheel is py3-none-win_amd64, so one install
+   The `[ci]` extra carries the pin -- `>=4.2`, the first cmake with the
+   Visual Studio 2026 generator -- and the wheel is py3-none-win_amd64, so one install
    covers every ABI in the matrix and lands in .venv/Scripts, which the
    activate above already put on PATH. That is what makes the job
    independent of how the runner snapshot is provisioned. The version check

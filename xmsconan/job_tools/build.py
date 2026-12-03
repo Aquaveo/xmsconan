@@ -24,7 +24,8 @@ from xmsconan.ci_options import repairs_wheel
 from xmsconan.ci_tools.conan_deploy import conan_deploy as _conan_deploy
 from xmsconan.ci_tools.conan_setup import conan_setup as _conan_setup
 from xmsconan.ci_tools.wheel_repair import wheel_repair as _wheel_repair
-from xmsconan.constants import VS2019_PLATFORM_KEY, VS2019_REMOTE_NAME, VS2019_REMOTE_URL
+from xmsconan.constants import (SECONDARY_WINDOWS_PLATFORM_KEYS, VS2019_PLATFORM_KEY, VS2019_REMOTE_NAME,
+                                VS2019_REMOTE_URL)
 from xmsconan.exit_codes import EXIT_ERROR, EXIT_OK
 from xmsconan.generator_tools.build_file_generator import generate_build_files
 from xmsconan.generator_tools.version import is_release_version, resolve_version
@@ -39,9 +40,14 @@ _PLATFORM_SEGMENTS = (("linux", "linux"), ("win32", "windows"), ("darwin", "maco
 
 
 def _platform_segment(platform_key=None, platform=None):
-    """The platform part of an export tarball's name."""
-    if platform_key == VS2019_PLATFORM_KEY:
-        return "windows-vs2019"
+    """The platform part of an export tarball's name.
+
+    A second Windows toolchain is named for its matrix key (``windows-vs2019``,
+    ``windows-vs2026``): its tarball sits in the same artifact space as the
+    msvc 194 one, which takes the bare ``windows``.
+    """
+    if platform_key in SECONDARY_WINDOWS_PLATFORM_KEYS:
+        return platform_key.replace("_", "-")
     platform = sys.platform if platform is None else platform
     for prefix, segment in _PLATFORM_SEGMENTS:
         if platform.startswith(prefix):
@@ -207,8 +213,8 @@ def job_build(leg=None, platform=None, version=None, toml_path="build.toml",
         leg: Which configuration kind to build -- one of
             :data:`~xmsconan.job_tools.common.LEG_KINDS` -- or None for every
             configuration this platform's matrix produces.
-        platform: Matrix key to build (``windows_vs2019``); None detects it
-            from the running machine.
+        platform: Matrix key to build (``windows_vs2019``,
+            ``windows_vs2026``); None detects it from the running machine.
         version: Explicit version, or None to resolve it the way every command
             does: the CI tag, then the untagged-CI fallback, then
             setuptools-scm.
@@ -373,13 +379,14 @@ def _builds_wheel(configurations, platform_key):
     answers per platform when it decides whether to emit the wheel steps --
     asked here per job, against the configurations actually built.
 
-    The VS2019 matrix is the one exception, and it is a publishing rule rather
-    than a build one: a wheel's tags (``cp310-cp310-win_amd64``) say nothing
-    about which MSVC built it, so an msvc 192 wheel and an msvc 194 wheel are
-    the same filename on the index and would overwrite each other by upload
-    order.
+    The second Windows toolchains (msvc 192 and 195) are the one exception,
+    and it is a publishing rule rather than a build one: a wheel's tags
+    (``cp310-cp310-win_amd64``) say nothing about which MSVC built it, so their
+    wheels and the msvc 194 one are the same filename on the index and would
+    overwrite each other by upload order. See
+    :data:`~xmsconan.constants.SECONDARY_WINDOWS_PLATFORM_KEYS`.
     """
-    if platform_key == VS2019_PLATFORM_KEY:
+    if platform_key in SECONDARY_WINDOWS_PLATFORM_KEYS:
         return False
     return any(_recipe_builds_wheel(configuration) for configuration in configurations)
 
@@ -388,11 +395,12 @@ def _stage_wheel(builder, config, configurations, version, platform_key, environ
     """Extract this leg's wheel, and stage repair inputs where repair will run.
 
     Extraction runs wherever :func:`_builds_wheel` says this job has a wheel
-    to stage -- every leg that built one except the VS2019 matrix, which
-    publishes none -- and an absent or incomplete set fails the job: a leg
-    whose wheel is the artifact it exists to produce cannot report success
-    having produced none, which is what :func:`_recipe_builds_wheel` leans on
-    to catch a job that asked for a wheel the recipe does not build.
+    to stage -- every leg that built one except the second Windows
+    toolchains' matrices, which publish none -- and an absent or incomplete
+    set fails the job: a leg whose wheel is the artifact it exists to produce
+    cannot report success having produced none, which is what
+    :func:`_recipe_builds_wheel` leans on to catch a job that asked for a
+    wheel the recipe does not build.
 
     The library staging is narrower than the extraction it follows. Those
     libraries exist only for the repair tools to resolve imports against, so
@@ -411,8 +419,8 @@ def _stage_wheel(builder, config, configurations, version, platform_key, environ
         # expected to produce a wheel and produced none otherwise says nothing at
         # all, and an absent "Stage wheel" section reads the same in the log as a
         # leg that never had a wheel to stage.
-        reason = (f"the {VS2019_PLATFORM_KEY} matrix publishes none"
-                  if platform_key == VS2019_PLATFORM_KEY else
+        reason = (f"the {platform_key} matrix publishes none"
+                  if platform_key in SECONDARY_WINDOWS_PLATFORM_KEYS else
                   "no configuration it built leaves one in its package")
         print(f"No wheel to stage from this job's {len(configurations)} "
               f"configuration(s): {reason}.")

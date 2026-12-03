@@ -2256,6 +2256,32 @@ WHEEL_CONSUMING_STEPS = sorted(
     if not (job == "windows" and step == "Repair wheel")
 )
 
+#: What each build job's ``job build`` names before the shared flags. The
+#: windows job selects its toolset's matrix, which the toolset's include entry
+#: supplies per leg; every other job's matrix is detected from its runner.
+BUILD_PLATFORM_FLAGS = {"windows": " --platform ${{ matrix.matrix-key }}"}
+
+
+def _expected_build_run(job_name, flags=""):
+    """The ``job build`` command *job_name* runs, with *flags* after the platform."""
+    return f"xmsconan job build{BUILD_PLATFORM_FLAGS.get(job_name, '')}{flags}"
+
+
+#: The windows job's include entries: what each Visual Studio adds to its legs.
+WINDOWS_TOOLSETS = [
+    {"compiler-version": 17, "platform": "windows-2022", "matrix-key": "windows", "wheel": True},
+    {"compiler-version": 18, "platform": "windows-2025", "matrix-key": "windows_vs2026", "wheel": False},
+]
+
+#: Each (job, matrix key) whose legs build: the windows job once per toolset,
+#: since its two toolsets build different matrices; None where the job's
+#: matrix is the one its runner detects.
+BUILDING_LEGS = [
+    *(pytest.param(job, None, id=job) for job in BUILDING_JOBS if job != "windows"),
+    *(pytest.param("windows", toolset["matrix-key"], id=f"windows-{toolset['matrix-key']}")
+      for toolset in WINDOWS_TOOLSETS),
+]
+
 
 @pytest.fixture
 def github_arm_jobs(tmp_path):
@@ -2307,7 +2333,7 @@ def test_github_every_platform_job_builds(github_arm_jobs):
     assert sorted(building) == sorted(BUILDING_JOBS)
 
 
-def _github_leg_configurations(toml_path, job, job_name, release, build_type):
+def _github_leg_configurations(toml_path, job, job_name, release, build_type, matrix_key=None):
     """What ``xmsconan job build`` actually builds when this GitHub job runs it.
 
     The GitLab twin of this is :func:`_tool_export_name`, and the reason both
@@ -2327,11 +2353,17 @@ def _github_leg_configurations(toml_path, job, job_name, release, build_type):
     *build_type* is the leg to stand in for, and has to be one the job's
     matrix renders for this pipeline (:func:`_matrix_build_types`): probing a
     leg the matrix does not run reports a failure no pipeline would have.
+    *matrix_key* is the same for a job whose build step names its matrix
+    through ``${{ matrix.matrix-key }}``: one of its include entries' keys.
     """
     # The packager's own platform keys, not sys.platform values: they are
     # what name the matrix a `system_platform` selects.
     platform = {"mac": "darwin", "windows": "windows"}.get(job_name, "linux")
     run = _build_step_run(job, job_name)
+    if "${{ matrix.matrix-key }}" in run:
+        keys = [entry["matrix-key"] for entry in job["strategy"]["matrix"]["include"]]
+        assert matrix_key in keys, (matrix_key, keys)
+        platform = matrix_key
     environ = {key: _expand_matrix(str(value), build_type)
                for key, value in (job.get("env") or {}).items()}
 
@@ -2404,8 +2436,8 @@ def _matrix_build_types(job, release):
 ])
 @pytest.mark.parametrize("release", [pytest.param(False, id="branch"),
                                      pytest.param(True, id="tag")])
-@pytest.mark.parametrize("job_name", BUILDING_JOBS)
-def test_every_github_leg_has_something_to_build(tmp_path, job_name, release, matrix_table):
+@pytest.mark.parametrize("job_name,matrix_key", BUILDING_LEGS)
+def test_every_github_leg_has_something_to_build(tmp_path, job_name, matrix_key, release, matrix_table):
     """Each leg a rendered platform job runs resolves to a non-empty matrix.
 
     ``job build`` exits 1 on a leg that matches no configuration, and it
@@ -2430,7 +2462,7 @@ def test_every_github_leg_has_something_to_build(tmp_path, job_name, release, ma
     legs = _matrix_build_types(job, release)
     assert legs, "this job runs no leg at all"
     for build_type in legs:
-        assert _github_leg_configurations(toml_file, job, job_name, release, build_type), (
+        assert _github_leg_configurations(toml_file, job, job_name, release, build_type, matrix_key), (
             f"the {build_type} leg matches no configuration and would exit 1"
         )
 
@@ -2476,6 +2508,13 @@ def test_github_wheel_only_refuses_a_filter_that_leaves_a_release_nothing_to_bui
         generate_ci(str(toml_file), "1.0.0", str(tmp_path / "output"))
 
 
+def _warned_job(message):
+    """The job -- or Windows toolset -- a filter warning names, from its ``%r``."""
+    match = re.search(r"'([^']+)'", message)
+    assert match, message
+    return match[1]
+
+
 #: A wheel_only matrix offering both msvc runtimes. With it, a
 #: `"compiler.runtime" = "static"` pin singles Windows out -- msvc builds its
 #: pybind module for the dynamic runtime alone -- while mac and Linux, which
@@ -2518,12 +2557,17 @@ def test_warns_about_a_tag_leg_one_platform_would_run_empty(tmp_path, caplog):
     warned = _generate_with_filter(tmp_path, caplog, _BOTH_RUNTIMES, _STATIC_RUNTIME_FILTER,
                                    linux_arm=True)
 
-    # linux-arm is emitted here and reads Linux's answer, so the one warning
-    # is Windows': a job per platform that really empties, not per job block.
-    assert len(warned) == 1, warned
-    assert "'windows'" in warned[0], warned
-    assert "Release" in warned[0], warned
-    assert "branch pipelines stay green" in warned[0], warned
+    # linux-arm is emitted here and reads Linux's answer, so the warnings are
+    # Windows': one per platform matrix that really empties, not per job
+    # block. The windows job's two toolsets build the same runtimes, so the
+    # pin empties both alike, and each is named for its own legs.
+    assert warned == [
+        message for message in warned
+        if "Release" in message and "branch pipelines stay green" in message
+    ], warned
+    assert [_warned_job(message) for message in warned] == [
+        "windows (Visual Studio 17)", "windows (Visual Studio 18)",
+    ], warned
 
 
 @pytest.mark.parametrize("matrix_table,filter_table", [
@@ -2552,9 +2596,11 @@ def test_warns_about_a_job_a_runtime_pin_leaves_nothing(tmp_path, caplog, matrix
     """
     warned = _generate_with_filter(tmp_path, caplog, matrix_table, filter_table)
 
-    assert len(warned) == 1, warned
-    assert "'windows'" in warned[0], warned
-    assert "empty matrix" in warned[0], warned
+    # Once per Windows toolset: msvc 194 and 195 build the same runtimes.
+    assert all("empty matrix" in message for message in warned), warned
+    assert [_warned_job(message) for message in warned] == [
+        "windows (Visual Studio 17)", "windows (Visual Studio 18)",
+    ], warned
 
 
 @pytest.mark.parametrize("matrix_table,filter_table", [
@@ -2600,7 +2646,8 @@ def test_an_armv8_pin_leaves_the_linux_arm_job_unreported(tmp_path, caplog):
     warned = _generate_with_filter(tmp_path, caplog, WHEEL_ONLY,
                                    '\n[filter]\narch = "armv8"\n', linux_arm=True)
 
-    assert len(warned) == 2, warned
+    # linux and both Windows toolsets, which all build x86_64.
+    assert len(warned) == 3, warned
     assert all("empty matrix" in message for message in warned), warned
     assert not any("'linux-arm'" in message for message in warned), warned
 
@@ -2620,11 +2667,12 @@ def test_github_without_wheel_only_accepts_a_filter_a_release_would_empty(tmp_pa
 
     jobs = _github_jobs(toml_file, tmp_path)
 
-    for job_name in BUILDING_JOBS:
+    for job_name, matrix_key in (leg.values for leg in BUILDING_LEGS):
         assert jobs[job_name]["strategy"]["matrix"]["build_type"] == ["Release", "Debug"]
         for build_type in ("Release", "Debug"):
-            assert _github_leg_configurations(toml_file, jobs[job_name], job_name, True, build_type), (
-                f"{job_name}'s {build_type} leg matches no configuration on a tag"
+            assert _github_leg_configurations(toml_file, jobs[job_name], job_name, True, build_type,
+                                              matrix_key), (
+                f"{job_name} ({matrix_key})'s {build_type} leg matches no configuration on a tag"
             )
 
 
@@ -2641,9 +2689,31 @@ def test_github_build_step_asks_for_no_wheel_directory(github_arm_jobs, job_name
     on Windows the recipe builds no Debug wheel at all (USAGE 7.5).
 
     Parametrized by job so a failure names the platform, and asserted as
-    equality so the four legs cannot drift into four different commands.
+    equality so the jobs cannot drift into different commands -- beyond the
+    ``--platform`` the windows job names its toolset's matrix with.
     """
-    assert _build_step_run(github_arm_jobs[job_name], job_name) == "xmsconan job build"
+    assert _build_step_run(github_arm_jobs[job_name], job_name) == _expected_build_run(job_name)
+
+
+def test_github_windows_toolsets_share_one_job(github_arm_jobs):
+    """Both Visual Studios are legs of the one windows job, each on its own image.
+
+    The include entries are the whole difference between the toolsets: the
+    runner that has that Visual Studio, the matrix `job build` and `job
+    deploy` select, and whether the leg ships the wheel -- msvc 195's would
+    carry the msvc 194 wheel's filename. The deploy names the matrix too,
+    which is what sends the msvc 195 upload through its own package query
+    rather than the one the running machine would pick.
+    """
+    assert "windows-vs2026" not in github_arm_jobs
+    windows = github_arm_jobs["windows"]
+    matrix = windows["strategy"]["matrix"]
+
+    assert matrix["compiler-version"] == [17, 18]
+    assert matrix["include"] == WINDOWS_TOOLSETS
+    assert "${{ matrix.platform }}-VS${{ matrix.compiler-version }}-" in windows["env"]["MATRIX_NAME"]
+    [deploy] = steps_running(windows, "xmsconan job deploy --conan-only")
+    assert deploy["run"].startswith("xmsconan job deploy --conan-only --platform ${{ matrix.matrix-key }} ")
 
 
 def test_github_wheel_steps_stay_release_only(github_arm_jobs):
@@ -2665,6 +2735,10 @@ def test_github_wheel_steps_stay_release_only(github_arm_jobs):
     assert sorted((name, step) for name, step, _ in wheel_steps) == WHEEL_CONSUMING_STEPS
     for name, step, condition in wheel_steps:
         assert "matrix.build_type == 'Release'" in condition, (name, step)
+        # The windows job's msvc 195 legs build no wheel (see
+        # test_github_windows_toolsets_share_one_job), so its steps also ask
+        # whether this leg's toolset ships one.
+        assert ("matrix.wheel" in condition) == (name == "windows"), (name, step)
 
 
 def test_gitlab_windows_wheel_deploy_exists_and_is_tag_only(tmp_path):
@@ -3220,9 +3294,9 @@ def test_github_still_warns_about_windows_when_ci_windows_is_false(tmp_path, cap
     assert "windows" in workflow["jobs"], "the GitHub template ignores [ci].windows"
 
     warned = [r.getMessage() for r in caplog.records if "empty matrix" in r.getMessage()]
-    assert len(warned) == 2, warned  # mac (apple-clang) and windows (msvc)
-    assert any("'mac'" in message for message in warned), warned
-    assert any("'windows'" in message for message in warned), warned
+    assert sorted(_warned_job(message) for message in warned) == [
+        "mac", "windows (Visual Studio 17)", "windows (Visual Studio 18)",
+    ], warned
 
 
 def test_gitlab_warns_only_about_jobs_the_ci_toggles_emit(tmp_path, caplog):
@@ -3420,7 +3494,7 @@ def test_github_build_legs_narrow_on_a_tag_with_one_flag(tmp_path):
     for job_name in BUILDING_JOBS:
         steps = [step for step in jobs[job_name]["steps"] if _is_build_step(step)]
         assert len(steps) == 1, (job_name, steps)
-        assert str(steps[0]["run"]) == "xmsconan job build --release-skips-testing", job_name
+        assert str(steps[0]["run"]) == _expected_build_run(job_name, " --release-skips-testing"), job_name
         assert "if" not in steps[0], job_name
     assert "BUILD_MATRIX_FILTER" not in str(jobs)
 
@@ -3435,7 +3509,7 @@ def test_github_build_legs_keep_every_configuration_without_wheel_only(tmp_path)
     jobs = _github_jobs(write_github_toml(tmp_path, linux_arm=True), tmp_path)
 
     for job_name in BUILDING_JOBS:
-        assert _build_step_run(jobs[job_name], job_name) == "xmsconan job build", job_name
+        assert _build_step_run(jobs[job_name], job_name) == _expected_build_run(job_name), job_name
 
 
 # --- [matrix].wheel_only gates the concurrent build stage -------------------

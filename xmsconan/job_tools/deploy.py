@@ -41,12 +41,20 @@ from xmsconan.ci_tools.conan_deploy import conan_deploy as _conan_deploy
 from xmsconan.ci_tools.conan_setup import conan_setup as _conan_setup
 from xmsconan.ci_tools.wheel_deploy import wheel_deploy as _wheel_deploy
 from xmsconan.constants import (DEFAULT_REMOTE_NAME, VS2019_PLATFORM_KEY, VS2019_REMOTE_NAME,
-                                VS2019_REMOTE_URL, WINDOWS_PLATFORM_KEY)
+                                VS2019_REMOTE_URL, VS2026_PLATFORM_KEY, WINDOWS_PLATFORM_KEY)
 from xmsconan.exit_codes import EXIT_OK
 from xmsconan.generator_tools.version import (FALLBACK_VERSION, is_release_version,
                                               resolve_version)
 from xmsconan.job_tools import common
 from xmsconan.package_tools.matrix import only_msvc_version
+
+#: Matrix key -> the remote it publishes to, for the keys whose answer is not
+#: read off the running platform. msvc 192 has a remote of its own; msvc 195
+#: shares the default one with msvc 194 and differs only in its query.
+_PLATFORM_KEY_REMOTES = {
+    VS2019_PLATFORM_KEY: VS2019_REMOTE_NAME,
+    VS2026_PLATFORM_KEY: DEFAULT_REMOTE_NAME,
+}
 
 #: Tarballs this job restores, in name order -- not newest-first or -last,
 #: which the names do not encode: sorted so two runs over the same artifacts
@@ -58,10 +66,12 @@ EXPORT_GLOB = "*.tar.gz"
 def upload_target(platform_key=None, platform=None):
     """The Conan remote and package query this platform publishes through.
 
-    Three pairings, and the query half of two of them is what keeps a shared
-    Windows runner honest: its Conan cache is per machine, so ``conan upload
-    <ref>:*`` from a job whose neighbour built the other toolchain would
-    publish the neighbour's binaries under this job's name. Linux and macOS
+    Four pairings -- msvc 192 to its own remote, msvc 194 and msvc 195 to the
+    default one, and Linux and macOS unqueried -- and the query half of the
+    three Windows ones is what keeps a shared Windows runner honest: its Conan
+    cache is per machine, so ``conan upload <ref>:*`` from a job whose
+    neighbour built another toolchain would publish the neighbour's binaries
+    under this job's name. Linux and macOS
     each own their container and therefore their cache, so there is nothing
     else in it to exclude -- the same asymmetry
     :func:`~xmsconan.job_tools.build.export_package_query` states for the save.
@@ -77,15 +87,18 @@ def upload_target(platform_key=None, platform=None):
 
     Args:
         platform_key: The build.toml matrix key this job deploys, when it names
-            one. Only ``windows_vs2019`` changes the answer.
+            one. Only ``windows_vs2019`` (its own remote, msvc 192) and
+            ``windows_vs2026`` (the default remote, msvc 195) change the
+            answer.
         platform: ``sys.platform`` value to answer for; the running one when
             None.
 
     Returns:
         ``(remote, package_query)``; the query is None where none is needed.
     """
-    if platform_key == VS2019_PLATFORM_KEY:
-        return VS2019_REMOTE_NAME, f"compiler.version={only_msvc_version(VS2019_PLATFORM_KEY)}"
+    if platform_key in _PLATFORM_KEY_REMOTES:
+        return (_PLATFORM_KEY_REMOTES[platform_key],
+                f"compiler.version={only_msvc_version(platform_key)}")
     platform = sys.platform if platform is None else platform
     if platform != "win32":
         return DEFAULT_REMOTE_NAME, None
@@ -206,8 +219,9 @@ def job_deploy(platform=None, version=None, toml_path="build.toml", conan=True, 
 
     Args:
         platform: The build.toml matrix key whose remote this publishes to.
-            Only ``windows_vs2019`` changes anything; every other job's remote
-            and query follow the running platform.
+            Only ``windows_vs2019`` and ``windows_vs2026`` change anything;
+            every other job's remote and query follow the running platform.
+            See :func:`upload_target`.
         version: Package version. Resolved from the CI environment when None,
             and refused when that resolves to something nobody released.
         toml_path: Path to build.toml, read for the library name.

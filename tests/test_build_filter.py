@@ -17,6 +17,7 @@ from xmsconan.generator_tools.build_filter import (
     GITHUB_JOB_PLATFORMS,
     load_build_filter,
 )
+from xmsconan.generator_tools.ci_file_generator import GITHUB_WINDOWS_TOOLSET_JOBS
 from xmsconan.package_tools.matrix import (
     configurations,
     COVERAGE_PYBIND_BUILD_TYPE,
@@ -106,6 +107,7 @@ def test_ci_job_settings_match_the_platform_matrix():
     """
     platform_of = {
         "mac": "darwin", "linux": "linux", "linux-arm": "linux", "windows": "windows",
+        "windows-vs2026": "windows_vs2026",
         "Conan Build": "linux", "Conan Build - Windows": "windows",
     }
 
@@ -335,31 +337,33 @@ _STATIC_RUNTIME = {"compiler.runtime": "static"}
 #: nothing on any leg rather than testing builds alone.
 _STATIC_RUNTIME_NO_TESTING = dict(_STATIC_RUNTIME, options={"testing": False})
 
-_GITHUB_JOBS = ["mac", "linux", "linux-arm", "windows"]
+#: The GitHub CI_JOB_SETTINGS keys. "windows-vs2026" is the windows job's msvc 195
+#: toolset, which the generator reports by toolset name (see the pin test below).
+_GITHUB_JOBS = ["mac", "linux", "linux-arm", "windows", "windows-vs2026"]
 
 
 @pytest.mark.parametrize("build_filter,matrix,expected", [
-    # Nothing singles a platform out: all three keep the tag's only leg.
+    # Nothing singles a platform out: every platform keeps the tag's only leg.
     pytest.param({}, {"wheel_only": True},
-                 {"mac": ["Release"], "linux": ["Release"], "windows": ["Release"]},
+                 {"mac": ["Release"], "linux": ["Release"], "windows": ["Release"], "windows_vs2026": ["Release"]},
                  id="wheel-only"),
     # The case the union hides. Windows keeps the Release *testing* build and
     # nothing else, so a release leaves it nothing -- while mac and linux,
     # which declare no compiler.runtime, still build their wheels.
     pytest.param(_STATIC_RUNTIME, _BOTH_RUNTIMES,
-                 {"mac": ["Release"], "linux": ["Release"], "windows": []},
+                 {"mac": ["Release"], "linux": ["Release"], "windows": [], "windows_vs2026": []},
                  id="static-runtime-pin"),
     # A plain library builds every configuration on both legs.
     pytest.param({}, None,
                  {"mac": ["Release", "Debug"], "linux": ["Release", "Debug"],
-                  "windows": ["Release", "Debug"]},
+                  "windows": ["Release", "Debug"], "windows_vs2026": ["Release", "Debug"]},
                  id="library-configurations"),
     # The split ignores an arch pin. Linux's reference row is x86_64 only, and
     # measured with the pin it would say linux-arm -- which reads that row and
     # really builds at armv8 -- keeps nothing. The jobs the pin does empty are
     # empty_ci_jobs' to report.
     pytest.param({"arch": "armv8"}, {"wheel_only": True},
-                 {"mac": ["Release"], "linux": ["Release"], "windows": ["Release"]},
+                 {"mac": ["Release"], "linux": ["Release"], "windows": ["Release"], "windows_vs2026": ["Release"]},
                  id="arch-pin"),
 ])
 def test_platform_release_build_types_split_the_tag_axis(build_filter, matrix, expected):
@@ -377,12 +381,12 @@ def test_platform_release_build_types_split_the_tag_axis(build_filter, matrix, e
     # release, which drops them, leaves it nothing.
     pytest.param(_STATIC_RUNTIME,
                  {"mac": ["Release", "Debug"], "linux": ["Release", "Debug"],
-                  "windows": ["Release", "Debug"]},
+                  "windows": ["Release", "Debug"], "windows_vs2026": ["Release", "Debug"]},
                  id="testing-builds-kept"),
     # Without the testing builds there is nothing left on Windows at all, and
     # the Debug half of a wheel_only matrix is gone everywhere.
     pytest.param(_STATIC_RUNTIME_NO_TESTING,
-                 {"mac": ["Release"], "linux": ["Release"], "windows": []},
+                 {"mac": ["Release"], "linux": ["Release"], "windows": [], "windows_vs2026": []},
                  id="testing-builds-filtered"),
 ])
 def test_platform_build_types_tell_an_empty_leg_from_a_testing_only_one(build_filter, expected):
@@ -401,17 +405,17 @@ def test_platform_build_types_tell_an_empty_leg_from_a_testing_only_one(build_fi
     # Windows keeps its testing builds, so only a release is empty there --
     # empty_release_legs' case, not this one.
     pytest.param(_STATIC_RUNTIME, _BOTH_RUNTIMES, [], id="testing-builds-kept"),
-    pytest.param(_STATIC_RUNTIME_NO_TESTING, _BOTH_RUNTIMES, ["windows"],
+    pytest.param(_STATIC_RUNTIME_NO_TESTING, _BOTH_RUNTIMES, ["windows", "windows-vs2026"],
                  id="testing-builds-filtered"),
     # wheel_only's runtimes default to dynamic alone when configurations are
     # generated. load_build_filter refuses only the explicit
     # `compiler_runtime = ["dynamic"]` twin of this matrix, so this pin reaches
     # the measurement, which finds msvc nothing, testing builds included.
-    pytest.param(_STATIC_RUNTIME, {"wheel_only": True}, ["windows"],
+    pytest.param(_STATIC_RUNTIME, {"wheel_only": True}, ["windows", "windows-vs2026"],
                  id="wheel-only-default-runtimes"),
     # No wheel_only needed: a pybind-only filter meets the same dynamic-only
     # msvc module.
-    pytest.param(dict(_STATIC_RUNTIME, options={"pybind": True}), None, ["windows"],
+    pytest.param(dict(_STATIC_RUNTIME, options={"pybind": True}), None, ["windows", "windows-vs2026"],
                  id="pybind-only"),
     # Not the measured check's to report: the split ignores an arch pin, and
     # empty_ci_jobs names the jobs it empties from their fixed settings.
@@ -431,7 +435,10 @@ def test_empty_release_legs_names_the_job_and_the_leg():
     """A tag leg only some platforms build is reported against the ones that don't."""
     effects = _effects(_STATIC_RUNTIME, _BOTH_RUNTIMES)
 
-    assert empty_release_legs(effects, _GITHUB_JOBS) == [EmptyReleaseLeg("windows", "Release")]
+    assert empty_release_legs(effects, _GITHUB_JOBS) == [
+        EmptyReleaseLeg("windows", "Release"),
+        EmptyReleaseLeg("windows-vs2026", "Release"),
+    ]
 
 
 def test_empty_release_legs_is_quiet_when_every_platform_builds_the_leg():
@@ -446,7 +453,7 @@ def test_empty_release_legs_is_quiet_when_every_platform_builds_the_leg():
     pytest.param({"os": "Windows"}, {"wheel_only": True}, ["mac", "linux", "linux-arm"],
                  id="os-pin"),
     # So does a static-runtime pin to Windows, once its testing builds go too.
-    pytest.param(_STATIC_RUNTIME_NO_TESTING, _BOTH_RUNTIMES, ["windows"],
+    pytest.param(_STATIC_RUNTIME_NO_TESTING, _BOTH_RUNTIMES, ["windows", "windows-vs2026"],
                  id="static-runtime-no-testing"),
 ])
 def test_empty_release_legs_leaves_a_job_with_nothing_to_the_empty_job_warning(
@@ -472,8 +479,25 @@ def test_empty_release_legs_does_not_report_linux_arm_under_its_own_arch():
     build_filter = {"arch": "armv8"}
     effects = _effects(build_filter, {"wheel_only": True})
 
-    assert empty_ci_jobs(build_filter, "github", _GITHUB_JOBS) == ["linux", "windows"]
+    assert empty_ci_jobs(build_filter, "github", _GITHUB_JOBS) == ["linux", "windows", "windows-vs2026"]
     assert empty_release_legs(effects, _GITHUB_JOBS) == []
+
+
+@pytest.mark.parametrize("version, emptied", [
+    pytest.param("194", "windows (Visual Studio 18)", id="vs2022-pin"),
+    pytest.param("195", "windows (Visual Studio 17)", id="vs2026-pin"),
+])
+def test_a_compiler_version_pin_names_the_windows_toolset_it_empties(version, emptied):
+    """Each Windows toolset is measured against its own matrix, not the msvc 194 one.
+
+    The generator passes the windows job as one ``(name, key)`` pair per
+    toolset, and both checks have to agree on them. Read against the
+    ``windows`` row alone, a 195 pin would leave the measured split nothing
+    there and name the msvc 195 legs -- the ones that still build -- as empty.
+    """
+    build_filter = {"compiler.version": version}
+    assert empty_ci_jobs(build_filter, "github", GITHUB_WINDOWS_TOOLSET_JOBS) == [emptied]
+    assert empty_platform_jobs(_effects(build_filter), GITHUB_WINDOWS_TOOLSET_JOBS) == [emptied]
 
 
 def test_github_job_platforms_covers_every_job_block():
@@ -519,21 +543,21 @@ def test_ci_test_labels_are_linux_only():
 
 
 @pytest.mark.parametrize("build_filter,expected", [
-    pytest.param({}, {"mac": True, "linux": True, "windows": True}, id="no-filter"),
+    pytest.param({}, {"mac": True, "linux": True, "windows": True, "windows_vs2026": True}, id="no-filter"),
     pytest.param({"options": {"pybind": True}},
-                 {"mac": True, "linux": True, "windows": True}, id="pybind-required"),
+                 {"mac": True, "linux": True, "windows": True, "windows_vs2026": True}, id="pybind-required"),
     pytest.param({"options": {"pybind": False}},
-                 {"mac": False, "linux": False, "windows": False}, id="pybind-excluded"),
+                 {"mac": False, "linux": False, "windows": False, "windows_vs2026": False}, id="pybind-excluded"),
     # Each of these empties the pybind subset without naming pybind at all.
     pytest.param({"build_type": "Debug"},
-                 {"mac": False, "linux": False, "windows": False}, id="debug-has-no-pybind"),
+                 {"mac": False, "linux": False, "windows": False, "windows_vs2026": False}, id="debug-has-no-pybind"),
     pytest.param({"options": {"testing": True}},
-                 {"mac": False, "linux": False, "windows": False},
+                 {"mac": False, "linux": False, "windows": False, "windows_vs2026": False},
                  id="testing-is-disjoint-from-pybind"),
     # Windows-only: msvc pybind variants are produced for the dynamic runtime
     # only, while Linux and macOS declare no compiler.runtime to match against.
     pytest.param({"compiler.runtime": "static"},
-                 {"mac": True, "linux": True, "windows": False}, id="static-runtime-windows-only"),
+                 {"mac": True, "linux": True, "windows": False, "windows_vs2026": False}, id="static-runtime-windows-only"),
 ])
 def test_wheel_steps_follow_the_surviving_pybind_count(build_filter, expected):
     """Wheel steps come out per platform, on survivors rather than on the pin.
@@ -551,7 +575,7 @@ def test_wheel_steps_survive_where_the_matrix_restores_pybind():
     effects = _effects({"build_type": "Debug"},
                        matrix={"pybind_build_types": ["Release", "Debug"]})
 
-    assert effects["wheel_enabled"] == {"mac": True, "linux": True, "windows": True}
+    assert effects["wheel_enabled"] == {"mac": True, "linux": True, "windows": True, "windows_vs2026": True}
 
 
 # --- empty_ci_jobs ---

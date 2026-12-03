@@ -22,7 +22,7 @@ from xmsconan._cli import (add_verbosity_args, configure_logging, MissingToolErr
                            run_main)
 from xmsconan.build_toml import read_build_toml
 from xmsconan.ci_tools import test_shards, wheel_repair
-from xmsconan.constants import VS2019_PLATFORM_KEY
+from xmsconan.constants import VS2019_PLATFORM_KEY, VS2026_PLATFORM_KEY
 from xmsconan.exit_codes import EXIT_OK
 from xmsconan.generator_tools.build_file_generator import generate_build_files
 from xmsconan.generator_tools.version import FALLBACK_VERSION, VERSION_FLAG_HELP
@@ -118,7 +118,8 @@ def _add_build_arguments(parser):
         "--platform", default=None, choices=sorted(build_matrix.configurations),
         help="Matrix to build. Default: detect from the running machine. "
              f"{VS2019_PLATFORM_KEY} also appends the VS2019 Conan remote, "
-             "builds missing dependencies from source, and stages no wheel.",
+             "builds missing dependencies from source, and stages no wheel; "
+             f"{VS2026_PLATFORM_KEY} stages no wheel either.",
     )
     parser.add_argument(
         "--export", action="store_true",
@@ -153,8 +154,9 @@ def _add_deploy_arguments(parser):
     parser.add_argument(
         "--platform", default=None, choices=sorted(build_matrix.configurations),
         help="Matrix whose remote this publishes to. Default: detect from the "
-             f"running machine. Only {VS2019_PLATFORM_KEY} changes the answer, "
-             "sending its binaries to the VS2019 remote instead of the CI one.",
+             f"running machine. {VS2019_PLATFORM_KEY} sends its binaries to the "
+             f"VS2019 remote instead of the CI one; {VS2026_PLATFORM_KEY} sends "
+             "them to the CI one, restricted to its compiler.version.",
     )
     # Mutually exclusive rather than two independent switches: passing both
     # would ask for a deploy that publishes nothing, and the argument parser is

@@ -16,7 +16,7 @@ from unittest.mock import patch
 import pytest
 
 from xmsconan.build_toml import read_build_toml
-from xmsconan.constants import VS2019_PLATFORM_KEY, VS2019_REMOTE_NAME
+from xmsconan.constants import SECONDARY_WINDOWS_PLATFORM_KEYS, VS2019_PLATFORM_KEY, VS2019_REMOTE_NAME, VS2026_PLATFORM_KEY
 from xmsconan.exit_codes import EXIT_ERROR, EXIT_OK
 from xmsconan.job_tools import build, common
 from xmsconan.job_tools.build import BuildSteps
@@ -535,18 +535,34 @@ def test_vs2019_appends_its_remote_and_builds_missing_dependencies(tmp_path):
     assert recorder.make_packager_args.platform_key == VS2019_PLATFORM_KEY
 
 
-def test_vs2019_stages_no_wheel(tmp_path, capsys):
+@pytest.mark.parametrize("platform_key", SECONDARY_WINDOWS_PLATFORM_KEYS)
+def test_a_second_windows_toolchain_stages_no_wheel(tmp_path, capsys, platform_key):
     """A wheel's tags say nothing about which MSVC built it.
 
-    An msvc 192 wheel and an msvc 194 wheel are the same filename on the
-    index, so publishing both would come down to upload order.
+    An msvc 192 or 195 wheel and an msvc 194 wheel are the same filename on
+    the index, so publishing both would come down to upload order.
     """
     recorder = _Recorder(packager=_FakePackager(configurations=[_pybind_configuration()]))
-    job_build_in(tmp_path, recorder, platform=VS2019_PLATFORM_KEY, version="1.2.3")
+    job_build_in(tmp_path, recorder, platform=platform_key, version="1.2.3")
     assert recorder.packager.wheel_dirs == []
     # The other branch of the same message: this leg built a wheel and is not
     # publishing it, which is a different thing to say than "none was built".
-    assert f"the {VS2019_PLATFORM_KEY} matrix publishes none" in capsys.readouterr().out
+    assert f"the {platform_key} matrix publishes none" in capsys.readouterr().out
+
+
+def test_vs2026_resolves_from_the_ci_remote_alone(tmp_path):
+    """The msvc 195 build shares msvc 194's third-party stack, so none of VS2019's extras apply.
+
+    No second remote and no source builds: boost and zlib are published to
+    the CI remote for msvc 195, and a missing one should fail the job rather
+    than be quietly rebuilt on every leg.
+    """
+    recorder = _Recorder()
+    job_build_in(tmp_path, recorder, platform=VS2026_PLATFORM_KEY, version="1.2.3")
+
+    assert recorder.conan_setup_kwargs == [{"login": False}]
+    assert recorder.make_packager_args.build_missing is False
+    assert recorder.make_packager_args.platform_key == VS2026_PLATFORM_KEY
 
 
 # --- export ---
@@ -634,13 +650,17 @@ def test_the_name_is_keyed_on_the_leg_not_on_how_many_survived():
     assert name == "xmscore-windows-py3.13-1.2.3.tar.gz"
 
 
-def test_vs2019_tarballs_are_named_apart_from_the_current_msvc():
-    """Both are win32; only the platform key separates them."""
+@pytest.mark.parametrize("platform_key, segment", [
+    (VS2019_PLATFORM_KEY, "windows-vs2019"),
+    (VS2026_PLATFORM_KEY, "windows-vs2026"),
+])
+def test_second_toolchain_tarballs_are_named_apart_from_msvc_194(platform_key, segment):
+    """All three are win32; only the platform key separates them."""
     name = build.export_tarball_name(
         "xmscore", "1.2.3", [_library_configuration()], leg="library",
-        platform_key=VS2019_PLATFORM_KEY, platform="win32", environ={},
+        platform_key=platform_key, platform="win32", environ={},
     )
-    assert name == "xmscore-windows-vs2019-Release-1.2.3.tar.gz"
+    assert name == f"xmscore-{segment}-Release-1.2.3.tar.gz"
 
 
 def test_windows_restricts_its_save_to_the_toolchain_it_built():
@@ -915,3 +935,12 @@ def test_the_real_packager_takes_the_shard_count_by_that_name(tmp_path):
                                     platform_key=None, test_shards=4)
 
     assert packager._test_shards == 4
+
+
+def test_naming_the_msvc_194_matrix_keeps_the_flagless_tarball_name():
+    """`--platform windows` names its tarball as the detected Windows matrix does.
+
+    The GitHub windows job's msvc 194 legs now pass the key explicitly; only
+    the second toolchains take a segment of their own.
+    """
+    assert build._platform_segment("windows", "win32") == build._platform_segment(None, "win32")

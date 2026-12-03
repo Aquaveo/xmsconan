@@ -21,7 +21,7 @@ from typing import NamedTuple, Optional
 
 # 3. Aquaveo modules
 from xmsconan.build_toml import BuildToml
-from xmsconan.constants import version_sort_key
+from xmsconan.constants import MSVC_VS2026_VERSION, version_sort_key
 from xmsconan.package_tools.matrix import (
     config_label,
     COVERAGE_PYBIND_BUILD_TYPE,
@@ -37,6 +37,13 @@ DEFAULT_CI_BUILD_TYPES = ("Release", "Debug")
 #: The fixed settings each generated CI job block builds under. Only the keys a
 #: filter can pin are listed; ``build_type`` is a matrix axis and is handled by
 #: ``ci_build_types`` instead.
+#:
+#: ``windows-vs2026`` is not a job block of its own: it is the msvc 195
+#: toolset on the GitHub ``windows`` job's matrix, whose legs run under
+#: these settings while the msvc 194 legs run under ``windows``'s. The
+#: generator names each toolset as its own entry (see
+#: :func:`empty_ci_jobs`), so a ``compiler.version`` pin reports the legs it
+#: empties rather than nothing at all.
 _GCC_JOB = {
     "os": "Linux", "compiler": "gcc", "compiler.version": "13",
     "compiler.cppstd": "gnu17", "compiler.libcxx": "libstdc++11",
@@ -56,6 +63,7 @@ CI_JOB_SETTINGS = {
         "linux": {**_GCC_JOB, "arch": "x86_64"},
         "linux-arm": {**_GCC_JOB, "arch": "armv8"},
         "windows": _MSVC_JOB,
+        "windows-vs2026": {**_MSVC_JOB, "compiler.version": MSVC_VS2026_VERSION},
     },
     "gitlab": {
         "Conan Build": {**_GCC_JOB, "arch": "x86_64"},
@@ -72,7 +80,16 @@ CI_JOB_SETTINGS = {
 #: makes a wheel; the per-platform split measured without the pin (see
 #: :data:`GITHUB_JOB_PLATFORMS`) does not share the gap. ``windows_vs2019`` is
 #: absent because no generated pipeline builds it.
-CI_WHEEL_PLATFORMS = {"mac": "darwin", "linux": "linux", "windows": "windows"}
+#:
+#: ``windows_vs2026`` is here although its legs ship no wheel: it is the matrix
+#: the GitHub ``windows`` job's msvc 195 legs build, and the per-platform
+#: answers are what :func:`empty_platform_jobs` reads for them. Measured
+#: against the msvc 194 row instead, a ``compiler.version = "195"`` pin would
+#: report the msvc 195 legs empty and say nothing about the msvc 194 ones. Its
+#: ``wheel_enabled`` entry is computed like every other and read by nothing.
+CI_WHEEL_PLATFORMS = {
+    "mac": "darwin", "linux": "linux", "windows": "windows", "windows_vs2026": "windows_vs2026",
+}
 
 #: What :func:`ci_build_jobs` appends to each job name, per platform it plans.
 #: Linux keeps the bare names its pipelines already have -- every ``needs:``
@@ -80,7 +97,8 @@ CI_WHEEL_PLATFORMS = {"mac": "darwin", "linux": "linux", "windows": "windows"}
 #: pipeline with Linux's, take a suffix so the two sets never share a name.
 _JOB_NAME_SUFFIXES = {"linux": "", "mac": " - macOS"}
 
-#: GitHub job block -> the :data:`CI_WHEEL_PLATFORMS` entry that answers for it.
+#: GitHub job block (or Windows toolset, as :data:`CI_JOB_SETTINGS` keys it) ->
+#: the :data:`CI_WHEEL_PLATFORMS` entry that answers for it.
 #: ``linux-arm`` reads Linux's: the two blocks differ by arch alone, and the
 #: runner produces Linux's configurations at its own arch. The packager's
 #: reference row for Linux is x86_64 only, though, so this holds only for an
@@ -90,6 +108,7 @@ _JOB_NAME_SUFFIXES = {"linux": "", "mac": " - macOS"}
 #: ``linux-arm`` job empty.
 GITHUB_JOB_PLATFORMS = {
     "mac": "mac", "linux": "linux", "linux-arm": "linux", "windows": "windows",
+    "windows-vs2026": "windows_vs2026",
 }
 
 #: What the two ``xmsconan coverage`` builds pin, keyed by the report each
@@ -678,6 +697,16 @@ def _name_build_jobs(jobs: list[dict], suffix: str = "") -> None:
         )
 
 
+def split_job_entry(entry) -> tuple:
+    """Split an ``emitted_jobs`` entry into its reported name and its table key.
+
+    A bare name is both; a ``(name, key)`` pair is a job -- or a part of one --
+    whose settings are registered under a different key. See
+    :func:`empty_ci_jobs` for the two places the generator passes pairs.
+    """
+    return entry if isinstance(entry, tuple) else (entry, entry)
+
+
 def empty_ci_jobs(build_filter: dict, ci_type: str, emitted_jobs) -> list[str]:
     """Name the generated CI jobs a filter leaves with nothing to build.
 
@@ -697,7 +726,11 @@ def empty_ci_jobs(build_filter: dict, ci_type: str, emitted_jobs) -> list[str]:
             ``CI_JOB_SETTINGS`` knows as ``"Conan Build"``. Without the pair
             form each generated name would have to appear in that table, and a
             table keyed on names the generator invents is a table that goes
-            stale the next time a job is renamed.
+            stale the next time a job is renamed. The GitHub ``windows`` job
+            is the other pair user: its two Visual Studio toolsets run under
+            different ``compiler.version`` settings, so the generator passes
+            one pair per toolset, each naming the job's legs for that
+            toolset.
 
     Returns:
         The subset of ``emitted_jobs`` whose fixed settings the filter excludes,
@@ -705,7 +738,7 @@ def empty_ci_jobs(build_filter: dict, ci_type: str, emitted_jobs) -> list[str]:
     """
     empty = []
     for entry in emitted_jobs:
-        job_name, settings_name = entry if isinstance(entry, tuple) else (entry, entry)
+        job_name, settings_name = split_job_entry(entry)
         settings = CI_JOB_SETTINGS[ci_type][settings_name]
         if any(key in settings and settings[key] != value for key, value in build_filter.items()):
             empty.append(job_name)
@@ -734,13 +767,18 @@ def empty_platform_jobs(filter_effects: dict, emitted_jobs) -> list[str]:
     Args:
         filter_effects: The :func:`ci_filter_effects` result, for its
             per-platform ``platform_build_types``.
-        emitted_jobs: Names of the GitHub job blocks this generation writes.
+        emitted_jobs: Names of the GitHub job blocks this generation writes,
+            or ``(name, key)`` pairs as :func:`empty_ci_jobs` takes them.
 
     Returns:
         The subset of ``emitted_jobs`` left nothing to build, as names.
     """
-    return [job_name for job_name in emitted_jobs
-            if not filter_effects["platform_build_types"][GITHUB_JOB_PLATFORMS[job_name]]]
+    empty = []
+    for entry in emitted_jobs:
+        job_name, key = split_job_entry(entry)
+        if not filter_effects["platform_build_types"][GITHUB_JOB_PLATFORMS[key]]:
+            empty.append(job_name)
+    return empty
 
 
 class EmptyReleaseLeg(NamedTuple):
@@ -788,15 +826,17 @@ def empty_release_legs(filter_effects: dict, emitted_jobs) -> list[EmptyReleaseL
     Args:
         filter_effects: The :func:`ci_filter_effects` result, for its tag axis
             and the per-platform split of it.
-        emitted_jobs: Names of the GitHub job blocks this generation writes.
+        emitted_jobs: Names of the GitHub job blocks this generation writes,
+            or ``(name, key)`` pairs as :func:`empty_ci_jobs` takes them.
 
     Returns:
         One :class:`EmptyReleaseLeg` per job and leg, in job order and then
         axis order.
     """
     gaps = []
-    for job_name in emitted_jobs:
-        platform = GITHUB_JOB_PLATFORMS[job_name]
+    for entry in emitted_jobs:
+        job_name, key = split_job_entry(entry)
+        platform = GITHUB_JOB_PLATFORMS[key]
         if not filter_effects["platform_build_types"][platform]:
             continue
         releases = filter_effects["platform_release_build_types"][platform]
