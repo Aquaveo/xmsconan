@@ -14,6 +14,7 @@ GENERATORS = {
     'ninja': 'Ninja',
     'vs2019': 'Visual Studio 16 2019',
     'vs2022': 'Visual Studio 17 2022',
+    'vs2026': 'Visual Studio 18 2026',
     'xcode': 'Xcode',
 }
 
@@ -176,7 +177,7 @@ def get_args():
     arguments.add_argument(
         '--generator', '-g', type=str, nargs='?',
         default='vs2022' if os.name == 'nt' else 'ninja',
-        help='files to generate. (ninja, vs2019, vs2022, make, xcode)'
+        help='files to generate. (ninja, vs2019, vs2022, vs2026, make, xcode)'
     )
     arguments.add_argument(
         '--python_version', type=str, nargs='?',

@@ -1,0 +1,5 @@
+[settings]
+compiler=msvc
+compiler.version=195
+compiler.cppstd=17
+os=Windows

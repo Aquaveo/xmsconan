@@ -382,3 +382,52 @@ def test_get_cmake_options_missing_test_files_raises(tmp_path):
 
     with pytest.raises(RuntimeError, match="does not exist"):
         build_library.get_cmake_options(args)
+
+
+def test_run_cmake_vs2026_generator():
+    """``--generator vs2026`` configures with CMake's Visual Studio 2026 generator."""
+    with patch.object(build_library, "_require_tool", return_value="/usr/bin/cmake"):
+        cmd = build_library.run_cmake(".", "build", "vs2026", [])
+    assert cmd[1:3] == ["-G", "Visual Studio 18 2026"]
+
+
+def _profile_settings(path):
+    """The ``[settings]`` a shipped profile resolves to, following its include() chain."""
+    settings = {}
+    section = None
+    with open(path, encoding="utf-8") as handle:
+        lines = handle.read().splitlines()
+    for line in lines:
+        line = line.strip()
+        if line.startswith("include(") and line.endswith(")"):
+            include = os.path.join(os.path.dirname(path), line[len("include("):-1])
+            settings.update(_profile_settings(os.path.normpath(include)))
+        elif line.startswith("["):
+            section = line
+        elif section == "[settings]" and "=" in line:
+            key, value = line.split("=", 1)
+            settings[key.strip()] = value.strip()
+    return settings
+
+
+@pytest.mark.parametrize("profile, build_type", [
+    ("VS2026_TESTING", "Release"),
+    ("VS2026_TESTING_D", "Debug"),
+])
+def test_vs2026_profiles_resolve_to_msvc_195(profile, build_type):
+    """The shipped VS2026 profiles are found by name and build msvc 195 tests.
+
+    Without them ``--generator vs2026`` could only be paired with a msvc 194
+    profile, which builds with the VS 2022 (v143) toolset inside VS 2026.
+    """
+    argv = ["xmsconan build", "--profile", profile, "--generator", "vs2026"]
+    with patch("sys.argv", argv):
+        args = build_library.get_args()
+
+    assert os.path.basename(args.profile) == profile
+    settings = _profile_settings(args.profile)
+    assert settings["compiler"] == "msvc"
+    assert settings["compiler.version"] == "195"
+    assert settings["build_type"] == build_type
+    assert build_library._parse_bool_option(
+        build_library._parse_profile_options(args.profile).get("testing"))
