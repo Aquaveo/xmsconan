@@ -186,7 +186,7 @@ option-overridden configurations.
 | `xms_dependency_options` | object | `{}` | Override an XMS dep's options. e.g. `{ "xmscore" = { "pybind" = false } }`. A key naming a package that is not in `xms_dependencies` is **rejected**, not ignored — an ignored key meant the override (usually one turning a dependency's `pybind` off) never applied, and the only symptom was a heavier build than asked for. |
 | `vs2019_dependency_overrides` | object | `{}` | Replace an XMS dep's *reference* — but only on a Visual Studio 2019 (msvc 192) build. e.g. `{ "xmscore" = "xmscore/[>=6.0.1 <7.0.0]" }`. Matched on the package name before the first `/`; every other toolchain ignores it entirely. An entry may change the version or range only — renaming the package, or naming one that is not in `xms_dependencies`, fails the msvc 192 build. See §7.4. |
 | `conan_profile_conf` | object | see §5.3 note | `[conf]` entries written into the `[conf]` section of every generated profile. Defaults to `{ "tools.cmake.cmaketoolchain:generator" = "Ninja Multi-Config", "tools.cmake.cmaketoolchain:user_presets" = "" }` — the generator is pinned so it does not vary by machine, and Conan's own `CMakeUserPresets.json` is disabled because `xmsconan` writes `CMakePresets.json` instead. An empty table (`{}`) omits the section entirely; with no generator pinned there is nothing to express, so no `CMakePresets.json` is written either. |
-| `conan_profile_variants` | array[object] | `[]` | Additional renderings of the same settings under a different generator — the same configuration built with both Ninja and Visual Studio, for instance. Object shape: `{ name = "vs", platforms = ["windows"], kinds = ["testing", "python"], conf = { "tools.cmake.cmaketoolchain:generator" = "Visual Studio 17 2022" } }`. Only `name` is required. `platforms` accepts `linux`, `mac_os` (note the underscore — it is the profile-filename spelling of Conan's `Macos`), and `windows`; `kinds` accepts `library`, `python`, and `testing`. An omitted filter means "no restriction". A variant overlays `[conf]` only — settings and options are identical to the base rendering, which is what makes the pair comparable — and each match is written as `<stem>_<name>.txt` with its own CMake preset. Unknown keys and unknown `platforms` / `kinds` values are rejected when the profiles are generated, rather than silently producing no variant. |
+| `conan_profile_variants` | array[object] | `[]` | Additional renderings of the same settings under a different generator — the same configuration built with both Ninja and Visual Studio, for instance. Object shape: `{ name = "vs", platforms = ["windows"], kinds = ["testing", "python"], conf = { "tools.cmake.cmaketoolchain:generator" = "Visual Studio 17 2022" } }`; for Visual Studio 2026 use `"Visual Studio 18 2026"`, which needs CMake 4.2 or later. Only `name` is required. `platforms` accepts `linux`, `mac_os` (note the underscore — it is the profile-filename spelling of Conan's `Macos`), and `windows`; `kinds` accepts `library`, `python`, and `testing`. An omitted filter means "no restriction". A variant overlays `[conf]` only — settings and options are identical to the base rendering, which is what makes the pair comparable — and each match is written as `<stem>_<name>.txt` with its own CMake preset. Unknown keys and unknown `platforms` / `kinds` values are rejected when the profiles are generated, rather than silently producing no variant. |
 | `conan_profile_options` | object | `{}` | Per-package options written into the `[options]` section of every generated profile. e.g. `{ "boost" = { "shared" = true } }`. The wildcard `"*"` is supported (e.g. `{ "*" = { "shared" = true } }`); a more specific entry overrides the wildcard. |
 
 Boost (`1.86.0`) and zlib (`1.3.1`) are added automatically by the recipe. On a Visual Studio 2019 (msvc 192) build the recipe swaps in the legacy stack instead — the same two packages at the versions the `aquaveo-vs2019` remote publishes msvc 192 binaries for: boost `1.74.0.3` and zlib `1.2.11`. See §7.4 and §16.
@@ -617,8 +617,15 @@ Available profile names live under `xmsconan/build_tools/profiles/{debug,release
 - `CLANG17_PYBIND`, `CLANG16_TESTING_D`
 - `VS2019`, `VS2019_TESTING`, `VS2019_TESTING_DYNAMIC`, `VS2019_TESTING_DYNAMIC_D`
 - `VS2022_TESTING`, `VS2022_TESTING_D`
+- `VS2026_TESTING`, `VS2026_TESTING_D`
 
-The full list is §20. You can also pass any explicit profile path with `--profile /path/to/profile`.
+The full list is §20.
+
+`--generator` takes `ninja`, `vs2019`, `vs2022`, `vs2026`, `make` or `xcode`; the default is `vs2022` on Windows and `ninja` elsewhere. Pair a Visual Studio generator with the profile for the same toolset: `--generator vs2026` with `VS2026_TESTING` (msvc 195) writes a Visual Studio 2026 solution (`.slnx`, the format VS 2026 uses in place of `.sln`) that builds with VS 2026's own v145 toolset, whereas pairing it with `VS2022_TESTING` (msvc 194) builds with the VS 2022 (v143) toolset, which a VS 2026 install has only if that optional component was added. The `Visual Studio 18 2026` generator needs CMake 4.2 or later; an older `cmake` on `PATH` fails the configure with `Could not create named generator Visual Studio 18 2026`.
+
+```bash
+xmsconan build \n    --cmake_dir . \n    --build_dir ../builds/xmscore-vs2026 \n    --profile VS2026_TESTING \n    --generator vs2026
+``` You can also pass any explicit profile path with `--profile /path/to/profile`.
 
 ### 9.3 Useful build flags
 
@@ -1425,8 +1432,9 @@ Located under `xmsconan/build_tools/profiles/{debug,release}/`. Use the basename
 | Clang | `CLANG9`, `CLANG9_TESTING`, `CLANG9_PYBIND`, `CLANG16_TESTING`, `CLANG16_PYBIND`, `CLANG17_PYBIND` | `CLANG9_D`, `CLANG9_TESTING_D`, `CLANG16_D`, `CLANG16_TESTING_D` |
 | MSVC 192 (VS2019) | `VS2019`, `VS2019_TESTING`, `VS2019_TESTING_DYNAMIC`, `VS2019_PYBIND` | `VS2019_D`, `VS2019_TESTING_D`, `VS2019_TESTING_DYNAMIC_D` |
 | MSVC 194 (VS2022) | `VS2022_TESTING` | `VS2022_TESTING_D` |
+| MSVC 195 (VS2026) | `VS2026_TESTING` | `VS2026_TESTING_D` |
 
-There is no bare `VS2022` profile, and no `VS2022_TESTING_DYNAMIC` in either flavor. `xmsconan build --profile VS2022` fails with `A valid --profile is required. Available profiles: [...]` listing everything that does exist. (The full matrix builds — `build.py`, `xmsconan vs2019 build` — don't use these files at all: `XmsConanPackager` writes a temporary profile per configuration. These are for configuring a single build tree by hand, §9.2.)
+There is no bare `VS2022` or `VS2026` profile, and no `_TESTING_DYNAMIC` variant of either, in either flavor. `xmsconan build --profile VS2022` fails with `A valid --profile is required. Available profiles: [...]` listing everything that does exist. (The full matrix builds — `build.py`, `xmsconan vs2019 build` — don't use these files at all: `XmsConanPackager` writes a temporary profile per configuration. These are for configuring a single build tree by hand, §9.2.)
 
 `profiles/base/` also sits on that walk, so its fragments (`vs_2019`, `release`, `x64`, `pybind`, …) are accepted as `--profile` values too. They are includes, not complete profiles; don't build with them directly.
 

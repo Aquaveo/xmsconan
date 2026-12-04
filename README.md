@@ -217,6 +217,12 @@ xmsconan profiles --check build.toml
 xmsconan build --cmake_dir . --build_dir ../builds/xmscore --profile VS2022_TESTING --generator vs2022
 ```
 
+For Visual Studio 2026 (msvc 195; needs CMake 4.2 or later):
+
+```bash
+xmsconan build --cmake_dir . --build_dir ../builds/xmscore-vs2026 --profile VS2026_TESTING --generator vs2026
+```
+
 #### Example build dry-run
 
 ```bash
