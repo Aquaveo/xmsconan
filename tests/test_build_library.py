@@ -260,12 +260,15 @@ def test_conan_install_creates_build_dir(profile_file, tmp_path):
     assert build_dir.is_dir()
 
 
-def test_run_cmake_with_generator():
-    """run_cmake includes -G flag for non-make generators."""
+@pytest.mark.parametrize("generator, cmake_name", [
+    ("ninja", "Ninja"),
+    ("vs2026", "Visual Studio 18 2026"),
+])
+def test_run_cmake_with_generator(generator, cmake_name):
+    """run_cmake passes the generator's CMake name with -G for non-make generators."""
     with patch.object(build_library, "_require_tool", return_value="/usr/bin/cmake"):
-        cmd = build_library.run_cmake(".", "build", "ninja", ["-DFOO=bar"])
-    assert "-G" in cmd
-    assert "Ninja" in cmd
+        cmd = build_library.run_cmake(".", "build", generator, ["-DFOO=bar"])
+    assert cmd[1:3] == ["-G", cmake_name]
 
 
 def test_run_cmake_without_generator():
@@ -382,13 +385,6 @@ def test_get_cmake_options_missing_test_files_raises(tmp_path):
 
     with pytest.raises(RuntimeError, match="does not exist"):
         build_library.get_cmake_options(args)
-
-
-def test_run_cmake_vs2026_generator():
-    """``--generator vs2026`` configures with CMake's Visual Studio 2026 generator."""
-    with patch.object(build_library, "_require_tool", return_value="/usr/bin/cmake"):
-        cmd = build_library.run_cmake(".", "build", "vs2026", [])
-    assert cmd[1:3] == ["-G", "Visual Studio 18 2026"]
 
 
 def _profile_settings(path):
