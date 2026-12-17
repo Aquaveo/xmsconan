@@ -253,6 +253,32 @@ def test_gitlab_every_declared_stage_is_entered(options, tmp_path):
 
 
 @pytest.mark.parametrize("options", _GITLAB_COMBOS, ids=_combo_id)
+def test_gitlab_every_job_is_interruptible(options, tmp_path):
+    """Every job may be cancelled, so a newer push can auto-cancel the pipeline.
+
+    GitLab cancels a superseded pipeline only if every job in it that has
+    already started is interruptible; one job that is not blocks the whole
+    cancel. The default carries the setting, so the check is that it is there
+    and that no job takes it back, by its own ``interruptible:`` or by not
+    inheriting the default.
+    """
+    toml_file = write_build_toml(tmp_path, "gitlab", library_name="xmscore",
+                                 description="Core library", **options)
+    output_dir = tmp_path / "output"
+    generate_ci(str(toml_file), "1.0.0", str(output_dir))
+
+    parsed = yaml.safe_load((output_dir / ".gitlab-ci.yml").read_text(encoding="utf-8"))
+    assert parsed["default"].get("interruptible") is True
+    blocking = [
+        key for key, value in parsed.items()
+        if isinstance(value, dict) and (
+            value.get("interruptible", True) is not True or "default" in value.get("inherit", {})
+        )
+    ]
+    assert blocking == [], f"jobs that would block auto-cancel: {blocking}"
+
+
+@pytest.mark.parametrize("options", _GITLAB_COMBOS, ids=_combo_id)
 def test_gitlab_ci_needs_reference_defined_jobs(options, tmp_path):
     """Every 'needs' and 'dependencies' entry names a defined job; 'needs' expands no variables.
 

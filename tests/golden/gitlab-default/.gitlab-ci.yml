@@ -22,6 +22,9 @@ stages:
   - Package
   - Deploy
 
+default:
+  interruptible: true
+
 Conan Build:
   stage: Test
   image: docker.aquaveo.com/aquaveo/conan-docker/conan-gcc13-py3.13

@@ -21,7 +21,9 @@ from xmsconan.job_tools.cli import build_parser
 #: checks -- but it IS a job and does declare ``stage: Pages``, so stage
 #: validation must NOT use this set or it silently stops guarding the one
 #: thing it exists to guard.
-NON_JOB_SHAPE_KEYS = frozenset({"stages", "variables", "pages"})
+#:
+#: ``default`` is GitLab's keyword for settings every job inherits, not a job.
+NON_JOB_SHAPE_KEYS = frozenset({"stages", "variables", "default", "pages"})
 
 
 def _toml_value(value):

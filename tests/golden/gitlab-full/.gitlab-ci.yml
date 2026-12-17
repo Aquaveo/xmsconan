@@ -29,6 +29,9 @@ stages:
   - Coverage
   - Pages
 
+default:
+  interruptible: true
+
 Conan Build:
   stage: Build
   image: docker.aquaveo.com/aquaveo/conan-docker/conan-gcc13-x11-gdal-py3.13

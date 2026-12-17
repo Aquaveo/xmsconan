@@ -45,6 +45,16 @@ stages:
   - Pages
 <% endif %>
 
+<# Every job may be cancelled, so a push that supersedes a running branch
+   pipeline frees its runners instead of leaving the old one to finish.
+   GitLab's auto-cancel stops the older pipeline only if every job in it that
+   has already started is interruptible -- one that is not blocks the whole
+   cancel -- so this is a default rather than a per-job setting a new job
+   could forget. The deploy jobs need no exemption: they run only on tags,
+   and a tag pipeline is not normally superseded. See docs/USAGE.md §10.2. #>
+default:
+  interruptible: true
+
 <% if ci_linux %>
 <% if ci_wheel_only %>
 <# One build job per surviving Linux configuration, not one job looping all of
