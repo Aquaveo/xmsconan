@@ -28,6 +28,9 @@ stages:
   - Coverage
   - Pages
 
+default:
+  interruptible: true
+
 "Python Build - py3.10":
   stage: Test
   image: registry.aquaveo.com/xms/custom-builder:latest
