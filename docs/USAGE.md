@@ -886,7 +886,7 @@ What it does — steps 1-4 are the `collect` phase, step 5 the `report` phase (�
 ### 11.1 What this requires of the recipe
 
 - `python_namespaced_dir` **must** be set on the recipe (it is by default — `xmsconan gen` derives it from `library_name`). With `coverage=True` the recipe targets `pytest-cov` at exactly `xms.<python_namespaced_dir>` so coverage doesn't leak across `xms_dependencies` installed in the build venv. The recipe's `configure()` raises at install time if `coverage=True` is set without `python_namespaced_dir`, so the run fails fast before a full instrumented build is wasted.
-- The compiler must support `--coverage` and `-fprofile-update=atomic`: GCC 7 or newer, Clang 12 or newer. MSVC is rejected by the generated `CMakeLists.txt` when `XMS_COVERAGE` is non-empty.
+- The compiler must support `--coverage` and `-fprofile-update=atomic`: GCC 7, LLVM Clang 12 or Apple Clang 13 (Xcode 13), or newer. MSVC is rejected by the generated `CMakeLists.txt` when `XMS_COVERAGE` is non-empty.
 - `gcovr` must be on `PATH` (the `xmsconan[ci]` extra carries it, §10.3).
 
 ### 11.2 `[ci].xvfb = true`
