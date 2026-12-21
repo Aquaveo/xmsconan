@@ -304,9 +304,9 @@ def test_coverage_build_updates_gcov_counters_atomically(build_toml, tmp_path):
 
     GCC updates the counters non-atomically unless -pthread is on the compile
     line, and the template never puts it there. A library whose tests run its
-    code on several threads then loses counter updates, gcov derives negative
-    counts from what is left, and gcovr fails the whole report with a
-    NegativeHitsError -- which xmsvtk's threaded raster fill hit.
+    code on several threads then loses counter updates, and gcov derives
+    negative counts from what is left -- which xmsvtk's threaded raster fill
+    hit. ``xmsconan coverage`` can only read such a count as 0.
     """
     content = _render_cmakelists(build_toml, tmp_path)
     # Column-0 anchors, so the block's nested `if (MSVC) ... endif ()` doesn't end it early.

@@ -1646,7 +1646,9 @@ class TestRunCoverageEndToEnd:
 
         # Every read of gcov output survives a negative count from gcov;
         # see TestMeasurePhase.test_each_leg_tolerates_negative_gcov_counts.
-        collect_cmds = [cmd for cmd in gcovr_cmds if "--json" in cmd]
+        collect_cmds = [call.args[0] for call in mock_run.call_args_list
+                        if _is_tracefile_run(call)]
+        assert len(collect_cmds) == 2, collect_cmds
         assert all(
             "--gcov-ignore-parse-errors=negative_hits.warn_once_per_file" in cmd
             for cmd in collect_cmds
@@ -2601,11 +2603,11 @@ class TestMeasurePhase:
 
         _measure_coverage(str(toml_file), "0.0.0", str(tmp_path), leg)
 
-        cmds = [call.args[0] for call in mock_run.call_args_list if call.args]
-        gcovr_cmds = [c for c in cmds if isinstance(c, list) and c[:1] == ["gcovr"]]
-        assert len(gcovr_cmds) == 1, gcovr_cmds
+        collect_cmds = [call.args[0] for call in mock_run.call_args_list
+                        if _is_tracefile_run(call)]
+        assert len(collect_cmds) == 1, collect_cmds
         assert ("--gcov-ignore-parse-errors=negative_hits.warn_once_per_file"
-                in gcovr_cmds[0]), gcovr_cmds[0]
+                in collect_cmds[0]), collect_cmds[0]
 
     # --- the failure the pipeline gates on ---
 

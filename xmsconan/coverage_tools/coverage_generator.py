@@ -665,8 +665,9 @@ def _collect_gcovr_tracefile(build_folder: Path, coverage_cfg: dict,
     ``CMakeLists.txt`` prevents the counts that racing threads cause; this is
     the fallback for any that still turn up.
     ``negative_hits.warn_once_per_file`` has gcovr warn once per file and read
-    the count as 0 instead. A count read as 0 can only lower the coverage
-    figure, never raise it, so the threshold gate cannot pass because of it.
+    the count as 0 instead. Reading that count as 0 can only lower the coverage
+    figure. The counts gcov derived beside it may still be off either way,
+    which the warning in the log is there to flag.
     Only this step needs the option: it is the one that parses gcov output,
     and the tracefile it writes already holds the 0 the merge reads.
 
