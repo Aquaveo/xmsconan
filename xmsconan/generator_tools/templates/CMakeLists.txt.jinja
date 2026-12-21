@@ -47,8 +47,8 @@ endif ()
 # test runs on several threads. GCC only updates them atomically on its own when
 # -pthread is on the compile line, and nothing here puts it there (Threads is
 # linked through CMAKE_THREAD_LIBS_INIT, a link-time library at most). Counter
-# updates racing on two threads get lost, gcov derives negative counts from what
-# is left, and gcovr refuses the whole report with a NegativeHitsError.
+# updates racing on two threads get lost, and gcov derives negative counts from
+# what is left, which `xmsconan coverage` can only read as 0.
 if (XMS_COVERAGE)
     if (MSVC)
         message(FATAL_ERROR "XMS_COVERAGE is GCC/Clang only")

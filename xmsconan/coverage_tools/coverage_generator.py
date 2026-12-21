@@ -658,6 +658,19 @@ def _collect_gcovr_tracefile(build_folder: Path, coverage_cfg: dict,
     relative to ``--root``, which is what lets two folders' tracefiles
     line up on the same source file when they are merged.
 
+    gcov can report a negative count (``branch 3 taken -1``; gcovr cites GCC
+    bug 68080), and gcovr stops on the first one with ``NegativeHitsError``.
+    That failed whole Coverage jobs after every test had passed, over one
+    branch in one file. ``-fprofile-update=atomic`` in the generated
+    ``CMakeLists.txt`` prevents the counts that racing threads cause; this is
+    the fallback for any that still turn up.
+    ``negative_hits.warn_once_per_file`` has gcovr warn once per file and read
+    the count as 0 instead. Reading that count as 0 can only lower the coverage
+    figure. The counts gcov derived beside it may still be off either way,
+    which the warning in the log is there to flag.
+    Only this step needs the option: it is the one that parses gcov output,
+    and the tracefile it writes already holds the 0 the merge reads.
+
     Returns the resolved filter list, for the caller's diagnostics.
     """
     resolved_filters = _resolve_gcovr_filters(
@@ -669,6 +682,7 @@ def _collect_gcovr_tracefile(build_folder: Path, coverage_cfg: dict,
         "--json", str(tracefile),
         "--gcov-ignore-errors=no_working_dir_found",
         "--gcov-ignore-errors=source_not_found",
+        "--gcov-ignore-parse-errors=negative_hits.warn_once_per_file",
     ]
     for f in resolved_filters:
         cmd.extend(["--filter", f])

@@ -1644,6 +1644,16 @@ class TestRunCoverageEndToEnd:
             f"{tracefiles!r}"
         )
 
+        # Every read of gcov output survives a negative count from gcov;
+        # see TestMeasurePhase.test_each_leg_tolerates_negative_gcov_counts.
+        collect_cmds = [call.args[0] for call in mock_run.call_args_list
+                        if _is_tracefile_run(call)]
+        assert len(collect_cmds) == 2, collect_cmds
+        assert all(
+            "--gcov-ignore-parse-errors=negative_hits.warn_once_per_file" in cmd
+            for cmd in collect_cmds
+        ), collect_cmds
+
     @patch("xmsconan.coverage_tools.coverage_generator._find_coverage_package")
     @patch("xmsconan.coverage_tools.coverage_generator._conan_cache_path")
     @patch("xmsconan.coverage_tools.coverage_generator.subprocess.run")
@@ -2573,6 +2583,31 @@ class TestMeasurePhase:
         assert _read_coverage_status(tmp_path) == {
             "tests_failed": False, "cpp_measured": True, "py_measured": True,
         }
+
+    @pytest.mark.parametrize("leg", [LEG_CPP, LEG_PYTHON])
+    @patch("xmsconan.coverage_tools.coverage_generator._find_coverage_package")
+    @patch("xmsconan.coverage_tools.coverage_generator._conan_cache_path")
+    @patch("xmsconan.coverage_tools.coverage_generator.subprocess.run")
+    def test_each_leg_tolerates_negative_gcov_counts(
+        self, mock_run, mock_path, mock_find, leg, tmp_path,
+    ):
+        """Each leg's gcovr warns on a negative gcov count instead of failing.
+
+        Without the option gcovr 8.7 raises ``NegativeHitsError`` on gcov's
+        ``branch 3 taken -1`` and exits 64, which failed xmsvtk's measure job
+        after 1950 of 1950 tests had passed. Both legs read C++ counters -- the
+        Python leg's are the bindings' -- so both need it.
+        """
+        toml_file, cpp, py, fake_run = self._setup_workspace(tmp_path)
+        self._wire(mock_run, mock_path, mock_find, fake_run, cpp, py)
+
+        _measure_coverage(str(toml_file), "0.0.0", str(tmp_path), leg)
+
+        collect_cmds = [call.args[0] for call in mock_run.call_args_list
+                        if _is_tracefile_run(call)]
+        assert len(collect_cmds) == 1, collect_cmds
+        assert ("--gcov-ignore-parse-errors=negative_hits.warn_once_per_file"
+                in collect_cmds[0]), collect_cmds[0]
 
     # --- the failure the pipeline gates on ---
 
