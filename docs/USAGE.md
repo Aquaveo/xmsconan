@@ -547,6 +547,10 @@ What opting in turns on:
 - **Wheel output.** Each version produces its own `cp3XY` wheel; pip on the consumer
   side picks the right one.
 
+Wheel repair is unaffected: `xmsconan_wheel_repair` only hosts `auditwheel`, which
+keys off each wheel's own tags, so the manylinux `cp313-cp313` interpreter repairs a
+`cp314` wheel fine.
+
 GitHub artifact names carry the ABI on every platform, opted in or not: `MATRIX_NAME`,
 the wheel artifact and the release asset all end in `-py<version>`
 (`macos-15-Clang-Release-py3.14.tar.gz`). Release assets are fetched by exact name, so
@@ -554,10 +558,6 @@ adding or dropping a version leaves the other versions' names alone. Through 2.3
 macOS or Linux platform building one version left the suffix off; regenerating such a
 project renames these once. Update anything that downloads them by name, and note that
 releases already published keep the names they have.
-
-Wheel repair is unaffected: `xmsconan_wheel_repair` only hosts `auditwheel`, which
-keys off each wheel's own tags, so the manylinux `cp313-cp313` interpreter repairs a
-`cp314` wheel fine.
 
 For local builds (`python build.py`), the matrix is single-version: it uses
 `PYTHON_TARGET_VERSION` from the environment if set, otherwise `3.13`. To build

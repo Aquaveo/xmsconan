@@ -242,21 +242,24 @@ def test_github_default_python_matrix_is_3_13_on_every_platform(ci_toml, tmp_pat
     assert _matrix_pythons(jobs["windows"]) == ["3.13"]
 
 
+@pytest.mark.parametrize("versions", [["3.14"], ["3.13", "3.14"]], ids=["one", "several"])
 @pytest.mark.parametrize("job_name, prefix, wheel", [
     ("mac", "${{ matrix.platform }}-Clang${{ matrix.compiler-version }}", "wheel-${{ runner.os }}"),
     ("linux", "linux-GCC13", "wheel-${{ runner.os }}"),
     ("linux-arm", "linux-arm-GCC13", "wheel-${{ runner.os }}-arm64"),
-])
-def test_github_single_version_platform_names_carry_the_abi(tmp_path, job_name, prefix, wheel):
+], ids=["mac", "linux", "linux-arm"])
+def test_github_platform_names_carry_the_abi(tmp_path, job_name, prefix, wheel, versions):
     """One Python version or several, the asset and wheel names say which.
 
     Release assets are fetched by exact name. A suffix that came and went with
     the length of the version list renamed a platform's remaining assets when
     it dropped to one version, which is how xmscore 7.1.1 lost it on macOS.
     """
-    toml_file = write_github_toml(tmp_path, linux_arm=True, python_versions=["3.14"])
+    toml_file = write_github_toml(
+        tmp_path, linux_arm=True, mac_python_versions=versions, linux_python_versions=versions,
+    )
     job = _github_jobs(toml_file, tmp_path)[job_name]
-    assert _matrix_pythons(job) == ["3.14"]
+    assert _matrix_pythons(job) == versions
     assert job["env"]["MATRIX_NAME"] == (
         f"{prefix}-" + "${{ matrix.build_type }}-py${{ matrix.python-version }}"
     )
@@ -296,7 +299,6 @@ def test_github_mac_python_versions_fans_out_mac_only(tmp_path):
     jobs = _github_jobs(toml_file, tmp_path)
     assert _matrix_pythons(jobs["mac"]) == ["3.13", "3.14"]
     assert _matrix_pythons(jobs["linux"]) == ["3.14"]  # highest of the ci list
-    assert jobs["mac"]["env"]["MATRIX_NAME"].endswith("-py${{ matrix.python-version }}")
 
 
 def test_github_linux_python_versions_fans_out_containers(tmp_path):
@@ -308,16 +310,8 @@ def test_github_linux_python_versions_fans_out_containers(tmp_path):
         linux_python_versions=["3.13", "3.14"],
     )
     jobs = _github_jobs(toml_file, tmp_path)
-    for job_name, prefix, wheel in (
-        ("linux", "linux-GCC13", "wheel-${{ runner.os }}"),
-        ("linux-arm", "linux-arm-GCC13", "wheel-${{ runner.os }}-arm64"),
-    ):
-        job = jobs[job_name]
-        assert _matrix_pythons(job) == ["3.13", "3.14"]
-        assert job["env"]["MATRIX_NAME"] == (
-            f"{prefix}-" + "${{ matrix.build_type }}-py${{ matrix.python-version }}"
-        )
-        assert f"{wheel}-py" + "${{ matrix.python-version }}" in _upload_artifact_names(job)
+    assert _matrix_pythons(jobs["linux"]) == ["3.13", "3.14"]
+    assert _matrix_pythons(jobs["linux-arm"]) == ["3.13", "3.14"]
 
 
 @pytest.mark.parametrize("job_name", ["linux", "linux-arm"])
