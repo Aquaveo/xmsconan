@@ -76,9 +76,9 @@ def _job_name_py(platform_python_versions: list) -> str:
     verbatim and only auto-appends matrix values when none is given, so legs
     differing solely by ABI would otherwise share one status-check name --
     ambiguous both in the checks list and in branch-protection matching. Held
-    to the fan-out case for the same reason as :func:`_py_suffix`: adding it
-    unconditionally would rename the required check in every repo that has not
-    opted in.
+    to the fan-out case because adding it unconditionally would rename the
+    required check in every repo that has not opted in. The artifact and
+    release-asset names carry the version either way; the template spells it.
     """
     if len(platform_python_versions) > 1:
         return ", ${{ matrix.python-version }}"
@@ -109,21 +109,6 @@ def _platform_python_versions(ci: CiTable, platform: str, ci_python_versions: li
     if configured:
         return list(configured)
     return [max(ci_python_versions, key=version_sort_key)]
-
-
-def _py_suffix(platform_python_versions: list) -> str:
-    """Return the per-ABI suffix for artifact and release-asset names.
-
-    Empty on a single-version platform. Job names, uploaded artifacts and the
-    release-asset tarball are all keyed off ``MATRIX_NAME``, so a platform that
-    fans out across ABIs needs the version in that name or the legs overwrite
-    each other. Suppressing the suffix when there is nothing to disambiguate
-    keeps the asset names of every project that has not opted in byte-identical
-    to what it published before -- release assets are fetched by exact name.
-    """
-    if len(platform_python_versions) > 1:
-        return "-py${{ matrix.python-version }}"
-    return ""
 
 
 def _unsupported_python_versions(versions) -> list:
@@ -657,7 +642,6 @@ def plan_ci(
         "ci_python_versions": ci_python_versions,
         "ci_mac_python_versions": ci_mac_python_versions,
         "ci_linux_python_versions": ci_linux_python_versions,
-        "ci_mac_py_suffix": _py_suffix(ci_mac_python_versions),
         "gitlab_linux_fanout": len(ci_linux_python_versions) > 1,
         "gitlab_linux_image_py": (
             "${PYTHON_TARGET_VERSION}" if len(ci_linux_python_versions) > 1
@@ -670,7 +654,6 @@ def plan_ci(
         # a version, and the newest ABI the build stage produced is one the
         # runner is known to have.
         "gitlab_windows_single_py": max(ci_python_versions, key=version_sort_key),
-        "ci_linux_py_suffix": _py_suffix(ci_linux_python_versions),
         "ci_linux_name_py": _job_name_py(ci_linux_python_versions),
         "coverage": _coverage_context(config.coverage, library_name),
         # The generated job must forgive exactly the code the tool exits with

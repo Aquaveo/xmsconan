@@ -503,8 +503,8 @@ linux_python_versions = ["3.13", "3.14"]           # Linux + Linux-ARM
 
 Both `mac_python_versions` and `linux_python_versions` default to the **highest**
 entry of `python_versions`, which is the behavior those platforms had when the
-version was hardcoded — so a project that sets neither generates the same CI it
-did before.
+version was hardcoded — so a project that sets neither still builds one version
+there.
 
 Why three lists instead of one:
 
@@ -540,10 +540,6 @@ What opting in turns on:
   `ghcr.io/aquaveo/conan-gcc13-py${{ matrix.python-version }}:latest` on GitHub and
   `…/conan-gcc13-py${PYTHON_TARGET_VERSION}` on GitLab. An explicit
   `[ci].docker_image` still overrides both outright.
-- **Artifact names grow an ABI suffix, but only where a platform actually fans
-  out.** A platform left on one version keeps the exact `MATRIX_NAME`, wheel-artifact
-  and release-asset names it published before, since release assets are fetched by
-  exact name.
 - **Conan binaries.** Each pybind variant carries the `python_version` option in its
   `package_id`, so consumers select `xmscore/X.Y.Z@… pybind=True python_version=3.14`.
   Non-pybind builds drop `python_version` from `package_id`, so testing/plain-library
@@ -554,6 +550,14 @@ What opting in turns on:
 Wheel repair is unaffected: `xmsconan_wheel_repair` only hosts `auditwheel`, which
 keys off each wheel's own tags, so the manylinux `cp313-cp313` interpreter repairs a
 `cp314` wheel fine.
+
+GitHub artifact names carry the ABI on every platform, opted in or not: `MATRIX_NAME`,
+the wheel artifact and the release asset all end in `-py<version>`
+(`macos-15-Clang-Release-py3.14.tar.gz`). Release assets are fetched by exact name, so
+adding or dropping a version leaves the other versions' names alone. Through 2.36.1 a
+macOS or Linux platform building one version left the suffix off; regenerating such a
+project renames these once. Update anything that downloads them by name, and note that
+releases already published keep the names they have.
 
 For local builds (`python build.py`), the matrix is single-version: it uses
 `PYTHON_TARGET_VERSION` from the environment if set, otherwise `3.13`. To build
@@ -681,7 +685,7 @@ So the tag pipeline and the branch pipeline are one file, differing only in what
   - **Roll it out upstream first.** The msvc 195 legs build nothing from source, so every compiled dependency a library resolves from `aquaveo` needs an msvc 195 binary there before that library's legs can pass: the third-party packages (boost, zlib, and gtest for a library whose `testing_framework` is `gtest`; pybind11 and cxxtest are header-only) and every XMS library in `xms_dependencies`. Conan does not fall back from msvc 195 to msvc 194 binaries (its default compatibility plugin only falls back from 194 to 193), so a missing one is a failed `Visual Studio 18 (…)` check on every push, not a slower build. Publish the third-party binaries first, then regenerate, release and pin the libraries in dependency order — xmscore, then the libraries that depend only on it, and so on — so each one's tag publishes the msvc 195 packages its dependents resolve.
 - The `build_type` axis defaults to `[Release, Debug]` and shrinks to whatever the `[filter]` table leaves buildable (§5.8) — a `build_type` pin, or any filter that empties a whole build type. The wheel repair / upload / deploy steps drop per platform when that platform builds no wheel. An `os`/`arch`/`compiler` pin is *not* applied — those are separate job blocks, so `xmsconan ci` warns about the jobs it would empty instead.
 - **Under `[matrix].wheel_only`, a tag runs only the legs a release still builds.** Every platform job passes `job build --release-skips-testing` (§10.4), which drops the testing configurations on a release, and under `wheel_only` those are the whole Debug half of the matrix, because `[matrix].pybind_build_types` defaults to Release. A Debug leg on a tag therefore matched nothing, and `job build` exited 1 on every platform job of every release while branch pipelines — which resolve `0.0.0`, not a release — stayed green. The `build_type` axis is chosen per pipeline instead: `${{ startsWith(github.ref, 'refs/tags/') && fromJSON('["Release"]') || fromJSON('["Release", "Debug"]') }}`, with the two lists also spelled out in a comment above the workflow's `name:`. A branch pipeline keeps its Debug leg, so the Debug C++ suite still runs on every push; a tag leaves it out rather than running it empty, which is the line GitLab already draws by keeping every testing build off a tag. The tag list is measured from the matrix, not assumed: a Debug wheel is not a testing configuration, so a library naming `Debug` in `pybind_build_types` keeps that leg and gets the plain list. The list is one for all four jobs, so it is a union over platforms: a leg only one platform empties stays on a tag and still fails there — under `wheel_only` with `[matrix].compiler_runtime = ["dynamic", "static"]`, `[filter] "compiler.runtime" = "static"` leaves Windows, whose pybind build is dynamic-only, nothing but testing builds, so its Release leg exits 1 on a tag. `xmsconan ci` warns about exactly that at generation time, naming the job and the leg — it measures the release legs per platform as well as unioned, and reports each emitted job the tag axis would run somewhere it builds nothing. The per-platform measurement ignores an `arch` pin, which the empty-matrix warning already covers: `linux-arm` builds Linux's configurations at armv8, so under `arch = "armv8"` the warnings name the x86_64 jobs it empties and not `linux-arm`. It is a warning rather than a refusal because the rest of the workflow is still correct: the platforms that do build the leg are unaffected, and the same filter is how a repository deliberately narrows one platform. A job the filter empties *outright* is left to the empty-matrix warning (§5.8), which names the job once instead of once per leg — including one the same pin empties once `options.testing = false` sits beside it, since that job's branch pipelines fail as well. Without `wheel_only` nothing is dropped. `xmsconan ci` refuses a `[filter]` that would leave a release no leg at all — `build_type = "Debug"` under `wheel_only` keeps only the Debug testing build. `job build`'s own empty-match exit is unchanged: a leg that matches nothing is still an error.
-- Wheel artifacts carry `-py${{ matrix.python-version }}` on any platform that fans out; a single-version platform keeps its bare `wheel-${{ runner.os }}` name.
+- `MATRIX_NAME` and the wheel artifacts carry `-py${{ matrix.python-version }}` on every platform, with one version or several. §8 covers regenerating a project that published without it.
 - Linux containers resolve to `conan-gcc13-py${{ matrix.python-version }}:latest`.
 - **No step asks for a wheel; the build reads whether it made one.** The build line used to append `--wheel-dir wheelhouse` behind `matrix.build_type == 'Release'`, because `build.py` exits 1 when `--wheel-dir` yields no complete set of wheels (§9.1) and `[matrix].pybind_build_types` defaults to Release only (§5.4.1), so a Debug leg had nothing to extract. That gate was a proxy for a question `xmsconan job build` now asks the configurations directly — did this leg build a pybind configuration whose wheel the recipe produced — and the proxy was wrong for the one library the question is interesting for: a library naming `Debug` in `[matrix].pybind_build_types` gets no wheel from its **Windows** Debug build by design (§7.5) and a perfectly good one everywhere else, which a build-type gate cannot say. Two consequences: that library's Windows Debug leg no longer fails at "no complete set of wheels", and on Linux and macOS its Debug leg now stages a wheel that is built and discarded — seconds, and what GitLab's flagless build has always done. The steps that *consume* the wheel keep their `matrix.build_type == 'Release'` guards, so nothing publishes a Debug wheel.
 - `flake` deliberately stays on a single hardcoded interpreter — linting is ABI-independent, and pinning it keeps lint results identical across repos.
