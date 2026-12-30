@@ -188,9 +188,9 @@ def _github_jobs(toml_file, tmp_path, name="XmsCore"):
 
     Every per-platform assertion below indexes the job it is about. Substring
     tallies over the whole document cannot name the platform that regressed,
-    and several platforms emit similar-looking lines -- the Windows job alone
-    hardcodes both ``-${{ matrix.build_type }}-py${{ matrix.python-version }}``
-    and ``wheel-${{ runner.os }}-py${{ matrix.python-version }}`` -- so a
+    and the platforms emit the same lines -- every one of them ends its
+    ``MATRIX_NAME`` in ``-${{ matrix.build_type }}-py${{ matrix.python-version }}``
+    and names its wheel artifact ``wheel-${{ runner.os }}...`` -- so a
     document-wide check silently passes on the wrong job's output.
     """
     output_dir = tmp_path / "output"
@@ -242,17 +242,37 @@ def test_github_default_python_matrix_is_3_13_on_every_platform(ci_toml, tmp_pat
     assert _matrix_pythons(jobs["windows"]) == ["3.13"]
 
 
-@pytest.mark.parametrize("job_name", ["mac", "linux"])
-def test_github_single_version_platform_keeps_unsuffixed_names(ci_toml, tmp_path, job_name):
-    """A platform that does not fan out keeps the names it always published.
+@pytest.mark.parametrize("job_name, prefix, wheel", [
+    ("mac", "${{ matrix.platform }}-Clang${{ matrix.compiler-version }}", "wheel-${{ runner.os }}"),
+    ("linux", "linux-GCC13", "wheel-${{ runner.os }}"),
+    ("linux-arm", "linux-arm-GCC13", "wheel-${{ runner.os }}-arm64"),
+])
+def test_github_single_version_platform_names_carry_the_abi(tmp_path, job_name, prefix, wheel):
+    """One Python version or several, the asset and wheel names say which.
 
-    Release assets and wheel artifacts are fetched by exact name, so the ABI
-    suffix must stay off until there is more than one leg to disambiguate.
+    Release assets are fetched by exact name. A suffix that came and went with
+    the length of the version list renamed a platform's remaining assets when
+    it dropped to one version, which is how xmscore 7.1.1 lost it on macOS.
     """
-    job = _github_jobs(ci_toml, tmp_path)[job_name]
-    assert "py${{ matrix.python-version }}" not in job["env"]["MATRIX_NAME"]
-    assert "py${{ matrix.python-version }}" not in job["name"]
-    assert "wheel-${{ runner.os }}" in _upload_artifact_names(job)
+    toml_file = write_github_toml(tmp_path, linux_arm=True, python_versions=["3.14"])
+    job = _github_jobs(toml_file, tmp_path)[job_name]
+    assert _matrix_pythons(job) == ["3.14"]
+    assert job["env"]["MATRIX_NAME"] == (
+        f"{prefix}-" + "${{ matrix.build_type }}-py${{ matrix.python-version }}"
+    )
+    assert f"{wheel}-py" + "${{ matrix.python-version }}" in _upload_artifact_names(job)
+
+
+@pytest.mark.parametrize("job_name", ["linux", "linux-arm"])
+def test_github_single_version_linux_job_keeps_its_check_name(tmp_path, job_name):
+    """The ABI in the asset names must not reach the status-check name.
+
+    Branch protection matches a required check by its exact name, so adding
+    the version to a job with one leg would leave the old check waiting for a
+    run that never reports.
+    """
+    toml_file = write_github_toml(tmp_path, linux_arm=True, python_versions=["3.14"])
+    assert "matrix.python-version" not in _github_jobs(toml_file, tmp_path)[job_name]["name"]
 
 
 def test_github_python_versions_opt_in_adds_3_10_only_on_windows(tmp_path):
@@ -276,9 +296,7 @@ def test_github_mac_python_versions_fans_out_mac_only(tmp_path):
     jobs = _github_jobs(toml_file, tmp_path)
     assert _matrix_pythons(jobs["mac"]) == ["3.13", "3.14"]
     assert _matrix_pythons(jobs["linux"]) == ["3.14"]  # highest of the ci list
-    # Mac fans out, so its own names carry the ABI; linux's stay bare.
     assert jobs["mac"]["env"]["MATRIX_NAME"].endswith("-py${{ matrix.python-version }}")
-    assert jobs["linux"]["env"]["MATRIX_NAME"] == "linux-GCC13-${{ matrix.build_type }}"
 
 
 def test_github_linux_python_versions_fans_out_containers(tmp_path):

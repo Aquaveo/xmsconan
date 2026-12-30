@@ -213,7 +213,7 @@ jobs:
         build_type: << gh_build_type_axis >>
 
     env:
-      MATRIX_NAME: ${{ matrix.platform }}-Clang${{ matrix.compiler-version }}-${{ matrix.build_type }}<< ci_mac_py_suffix >>
+      MATRIX_NAME: ${{ matrix.platform }}-Clang${{ matrix.compiler-version }}-${{ matrix.build_type }}-py${{ matrix.python-version }}
       # What this leg builds. `job build` narrows the matrix by $BUILD_TYPE
       # and fans its pybind configuration out over $PYTHON_TARGET_VERSION,
       # which together are the JSON `--filter` this job used to interpolate.
@@ -266,7 +266,7 @@ jobs:
       - name: Upload wheel artifact
         uses: actions/upload-artifact@v7
         with:
-          name: wheel-${{ runner.os }}<< ci_mac_py_suffix >>
+          name: wheel-${{ runner.os }}-py${{ matrix.python-version }}
           path: wheelhouse/*.whl
         if: matrix.build_type == 'Release'
       # Upload wheel to Aquapi
@@ -347,7 +347,7 @@ jobs:
         python-version: << ci_linux_python_versions | tojson >>
 
     env:
-      MATRIX_NAME: linux-GCC13-${{ matrix.build_type }}<< ci_linux_py_suffix >>
+      MATRIX_NAME: linux-GCC13-${{ matrix.build_type }}-py${{ matrix.python-version }}
       # What this leg builds. `job build` narrows the matrix by $BUILD_TYPE
       # and fans its pybind configuration out over $PYTHON_TARGET_VERSION,
       # which together are the JSON `--filter` this job used to interpolate.
@@ -388,7 +388,7 @@ jobs:
       - name: Upload wheel artifact
         uses: actions/upload-artifact@v7
         with:
-          name: wheel-${{ runner.os }}<< ci_linux_py_suffix >>
+          name: wheel-${{ runner.os }}-py${{ matrix.python-version }}
           path: wheelhouse/*.whl
         if: matrix.build_type == 'Release'
       # Upload wheel to Aquapi
@@ -470,7 +470,7 @@ jobs:
         python-version: << ci_linux_python_versions | tojson >>
 
     env:
-      MATRIX_NAME: linux-arm-GCC13-${{ matrix.build_type }}<< ci_linux_py_suffix >>
+      MATRIX_NAME: linux-arm-GCC13-${{ matrix.build_type }}-py${{ matrix.python-version }}
       # What this leg builds. `job build` narrows the matrix by $BUILD_TYPE
       # and fans its pybind configuration out over $PYTHON_TARGET_VERSION,
       # which together are the JSON `--filter` this job used to interpolate.
@@ -511,7 +511,7 @@ jobs:
       - name: Upload wheel artifact
         uses: actions/upload-artifact@v7
         with:
-          name: wheel-${{ runner.os }}-arm64<< ci_linux_py_suffix >>
+          name: wheel-${{ runner.os }}-arm64-py${{ matrix.python-version }}
           path: wheelhouse/*.whl
         if: matrix.build_type == 'Release'
       # Upload wheel to Aquapi
